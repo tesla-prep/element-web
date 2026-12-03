@@ -60,13 +60,7 @@ import { doMaybeLocalRoomAction } from "./utils/local-room";
 import { blobIsAnimated } from "./utils/Image.ts";
 import { PosthogAnalytics } from "./PosthogAnalytics.ts";
 import { cacheUploadedMedia } from "./utils/UploadedMediaCache";
-import {
-    type CirqleCaption,
-    cirqleCaptionFailed,
-    cirqleCaptionFor,
-    cirqleCaptionSent,
-    takeCirqleCaption,
-} from "./cirqle/CirqleCaption";
+import { type CirqleCaption, cirqleCaption, cirqleCaptionDraft } from "./cirqle/CirqleCaption";
 
 // scraped out of a macOS hidpi (5660ppm) screenshot png
 //                  5669 px (x-axis)      , 5669 px (y-axis)      , per metre
@@ -508,18 +502,19 @@ export default class ContentMessages {
 
             let caption: CirqleCaption | undefined;
             if (!uploadAll) {
+                const draft = cirqleCaptionDraft(matrixClient.getRoom(roomId), relation, file, i); // CIRQLE
                 const { finished } = Modal.createDialog(UploadConfirmDialog, {
                     file,
                     currentIndex: i,
                     totalFiles: okFiles.length,
-                    caption: cirqleCaptionFor(matrixClient.getRoom(roomId), relation, file, i), // CIRQLE
+                    caption: draft,
                 });
-                const [shouldContinue, shouldUploadAll, captionText] = await finished;
+                const [shouldContinue, shouldUploadAll] = await finished;
                 if (!shouldContinue) break;
                 if (shouldUploadAll) {
                     uploadAll = true;
                 }
-                caption = takeCirqleCaption(matrixClient, roomId, relation, captionText, replyToEvent); // CIRQLE
+                caption = cirqleCaption(draft, matrixClient, replyToEvent ?? undefined); // CIRQLE
             }
             sentFileTypes.push(file.type.split("/")[0]);
 
@@ -620,7 +615,7 @@ export default class ContentMessages {
             addReplyToMessageContent(content, replyToEvent);
         }
         // CIRQLE: a caption is the body, with the file's name beside it (cirqle/CirqleCaption.tsx)
-        if (caption) Object.assign(content, caption, { filename: fileName });
+        if (caption) Object.assign(content, caption.content, { filename: fileName });
 
         if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
             decorateStartSendingTime(content);
@@ -692,7 +687,7 @@ export default class ContentMessages {
             const threadId = relation?.rel_type === THREAD_RELATION_TYPE.name ? relation.event_id : null;
 
             const response = await matrixClient.sendMessage(roomId, threadId ?? null, content as MediaEventContent);
-            cirqleCaptionSent(caption); // CIRQLE
+            caption?.sent(); // CIRQLE
 
             if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
                 sendRoundTripMetric(matrixClient, roomId, response.event_id);
@@ -701,7 +696,6 @@ export default class ContentMessages {
             dis.dispatch<UploadFinishedPayload>({ action: Action.UploadFinished, upload });
             dis.dispatch({ action: "message_sent" });
         } catch (error) {
-            cirqleCaptionFailed(caption); // CIRQLE
             // Unwrap UploadFailedError to get the underlying error
             const unwrappedError = error instanceof UploadFailedError && error.cause ? error.cause : error;
 

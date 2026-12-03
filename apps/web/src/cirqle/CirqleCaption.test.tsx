@@ -6,231 +6,328 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 // @vitest-environment happy-dom
 
+import "vitest-canvas-mock";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "test-utils-rtl";
+import { act, fireEvent, render, screen, waitFor, within } from "test-utils-rtl";
 import { type IEventRelation, type MatrixClient, MatrixEvent, Room } from "matrix-js-sdk/src/matrix";
-import { createTestClient } from "test-utils";
+import { getRoomContext, stubClient } from "test-utils";
 
 import SdkConfig from "../SdkConfig";
 import Modal from "../Modal";
-import ContentMessages from "../ContentMessages";
-import EditorModel from "../editor/model";
-import { createPartCreator } from "../editor/__mocks__";
-import { createMessageContent } from "../components/views/rooms/SendMessageComposer";
-import UploadConfirmDialog from "../components/views/dialogs/UploadConfirmDialog";
+import MatrixClientContext from "../contexts/MatrixClientContext";
+import { SDKContext } from "../contexts/SDKContext";
+import { SDKContextClass } from "../contexts/SDKContextClass";
+import { ScopedRoomContextProvider } from "../contexts/ScopedRoomContext";
+import { TimelineRenderingType } from "../contexts/RoomContext";
+import { RoomUploadContextProvider } from "../viewmodels/room/RoomUploadViewModel";
+import { MessageComposerUrlPreviewViewModel } from "../viewmodels/composer/MessageComposerUrlPreviewViewModel";
+import { UrlPreviewApi } from "../modules/UrlPreviewApi";
+import SendMessageComposer from "../components/views/rooms/SendMessageComposer";
+import FileDropTarget from "../components/structures/FileDropTarget";
+import { addTextToComposer } from "../components/views/rooms/__mocks__/composer";
 import { doMaybeLocalRoomAction } from "../utils/local-room";
+import { BlurhashEncoder } from "../BlurhashEncoder";
 import { CIRQLE_BRAND } from "./CirqleFeatures";
 import { ROOM_FEATURES_EVENT } from "./CirqleDelivery";
-import { addCirqleCaptionDraft, cirqleDraftKey } from "./CirqleCaption";
 
 vi.mock("../utils/local-room", () => ({ doMaybeLocalRoomAction: vi.fn() }));
+vi.mock("../BlurhashEncoder", () => ({ BlurhashEncoder: { instance: { getBlurhash: vi.fn() } } }));
+// The test DOM draws no canvas: a picture gets a ready thumbnail
+vi.mock("../utils/image-media", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../utils/image-media")>()),
+    createThumbnail: vi.fn(async () => ({
+        info: { w: 800, h: 600, thumbnail_info: { w: 800, h: 600, size: 3 } },
+        thumbnail: new Blob(["png"]),
+    })),
+}));
 
 const ROOM = "!chat:server";
 const THREAD: IEventRelation = { rel_type: "m.thread", event_id: "$thread" };
+const STORED = "mx_cider_state_" + ROOM;
+const photo = (): File => new File(["png"], "photo.png", { type: "image/png" });
 const pdf = (name = "guide.pdf"): File => new File(["pdf"], name, { type: "application/pdf" });
-const song = new File(["mp3"], "song.mp3", { type: "audio/mpeg" });
+const song = (): File => new File(["mp3"], "song.mp3", { type: "audio/mpeg" });
+
+const plain = (text: string): object => ({ type: "plain", text });
+const pill = (text: string, resourceId: string): object => ({ type: "user-pill", text, resourceId });
 
 describe("CIRQLE captions", () => {
     let client: MatrixClient;
     let room: Room;
-    let forget: Array<() => void>;
-    /** The caption each upload window started with. */
-    let offered: Array<string | undefined>;
-    /** What the person leaves in the field: given what the window started with. */
-    let answer: (caption: string | undefined) => string | undefined;
-    /** Whether the person confirms the window or closes it. */
-    let confirm: boolean;
+    let urlPreviewVm: MessageComposerUrlPreviewViewModel;
 
     const state = (type: string, content: object): MatrixEvent =>
         new MatrixEvent({ type, state_key: "", event_id: "$" + type, room_id: ROOM, sender: "@bot:server", content });
 
-    /** An input like SendMessageComposer's: a real editor model and its message builder. */
-    const input = (relation?: IEventRelation): { model: EditorModel; clear: ReturnType<typeof vi.fn> } => {
-        const pc = createPartCreator();
-        const model = new EditorModel(
-            [pc.plain("Hi "), pc.userPill("Anna", "@anna:server"), pc.plain(", **see** the guide")],
-            pc,
+    /** What the chat's input holds before it is shown, as Element stores a draft. */
+    const draft = (...parts: object[]): void => localStorage.setItem(STORED, JSON.stringify({ parts }));
+
+    /** The chat as Element shows it: the input with its upload context, and a drop target. */
+    const chat = (relation?: IEventRelation): ReturnType<typeof render> =>
+        render(
+            <MatrixClientContext.Provider value={client}>
+                <ScopedRoomContextProvider
+                    {...getRoomContext(room, {
+                        timelineRenderingType: relation ? TimelineRenderingType.Thread : TimelineRenderingType.Room,
+                    })}
+                >
+                    <RoomUploadContextProvider threadRelation={relation}>
+                        <div data-testid="timeline">
+                            <FileDropTarget parent={document.body} />
+                        </div>
+                        <SendMessageComposer
+                            room={room}
+                            relation={relation}
+                            toggleStickerPickerOpen={vi.fn()}
+                            urlPreviewVm={urlPreviewVm}
+                        />
+                    </RoomUploadContextProvider>
+                </ScopedRoomContextProvider>
+            </MatrixClientContext.Provider>,
+            {
+                wrapper: ({ children }) => (
+                    <SDKContext.Provider value={SDKContextClass.instance}>{children}</SDKContext.Provider>
+                ),
+            },
         );
-        const clear = vi.fn(() => model.reset([]));
-        forget.push(
-            addCirqleCaptionDraft({
-                key: () => cirqleDraftKey(ROOM, relation),
-                model,
-                content: createMessageContent,
-                clear,
-            }),
-        );
-        return { model, clear };
+
+    const input = (view: ReturnType<typeof render>): HTMLElement =>
+        within(view.container).getByTestId("basicmessagecomposer");
+
+    const paste = (view: ReturnType<typeof render>, ...files: File[]): void => {
+        fireEvent.paste(input(view), { clipboardData: { types: ["Files"], files, getData: () => "" } });
     };
 
-    /** Sends as the upload does and waits until every file has gone or failed. */
-    const send = async (files: File[], relation?: IEventRelation): Promise<void> => {
-        const messages = new ContentMessages();
-        const sendOne = messages.sendContentToRoom.bind(messages);
-        const going: Promise<void>[] = [];
-        vi.spyOn(messages, "sendContentToRoom").mockImplementation((...args) => {
-            const one = sendOne(...args);
-            going.push(one);
-            return one;
-        });
-        await messages.sendContentListToRoom(files, ROOM, relation, undefined, client);
-        await Promise.allSettled(going);
+    const caption = async (): Promise<HTMLElement> => screen.findByRole("textbox", { name: "Add a caption" });
+
+    const send = async (): Promise<void> => {
+        fireEvent.click(await screen.findByRole("button", { name: "Send" }));
     };
+
     const sent = (): Record<string, any>[] => vi.mocked(client.sendMessage).mock.calls.map((call) => call[2] as any);
 
     beforeEach(() => {
         SdkConfig.put({ brand: CIRQLE_BRAND });
-        client = createTestClient();
+        localStorage.clear();
+        client = stubClient();
         room = new Room(ROOM, client, client.getSafeUserId());
         room.currentState.setStateEvents([
             state("m.bridge", { protocol: { id: "whatsapp" } }),
             state(ROOM_FEATURES_EVENT, { file: { "m.file": { caption: 2 }, "m.audio": { caption: -1 } } }),
         ]);
+        vi.spyOn(room, "maySendMessage").mockReturnValue(true);
         vi.mocked(client.getRoom).mockReturnValue(room);
         vi.mocked(client.getMediaConfig).mockResolvedValue({});
         vi.mocked(client.uploadContent).mockResolvedValue({ content_uri: "mxc://server/file" });
         vi.mocked(client.sendMessage).mockResolvedValue({ event_id: "$sent" });
         vi.mocked(doMaybeLocalRoomAction).mockImplementation((roomId, fn) => fn(roomId));
-        forget = [];
-        offered = [];
-        answer = (caption) => caption;
-        confirm = true;
-        vi.spyOn(Modal, "createDialog").mockImplementation((component: unknown, props?: any) => {
-            if (component !== UploadConfirmDialog) return { finished: new Promise(() => {}), close: vi.fn() } as any;
-            offered.push(props.caption);
-            return { finished: Promise.resolve([confirm, false, answer(props.caption)]) } as any;
+        vi.mocked(BlurhashEncoder.instance.getBlurhash).mockResolvedValue("blurhash");
+        // Images load at once, as in ContentMessages.test.ts
+        Object.defineProperty(global.Image.prototype, "src", {
+            configurable: true,
+            set() {
+                window.setTimeout(() => this.onload());
+            },
         });
+        Object.defineProperty(global.Image.prototype, "width", { configurable: true, get: () => 800 });
+        Object.defineProperty(global.Image.prototype, "height", { configurable: true, get: () => 600 });
+        window.mxSdkContext = SDKContextClass.instance;
+        urlPreviewVm = new MessageComposerUrlPreviewViewModel({
+            client,
+            visible: false,
+            showTooltips: false,
+            moduleUrlPreviewApi: new UrlPreviewApi(),
+        });
+        draft(plain("Hi "), pill("Anna", "@anna:server"), plain(", **see** the guide"));
     });
 
     afterEach(() => {
-        forget.forEach((f) => f());
+        Modal.forceCloseAllModals();
         vi.restoreAllMocks();
         SdkConfig.reset();
     });
 
-    it("sends the file and the typed text as one event and empties the input", async () => {
-        const { clear } = input();
-        await send([pdf()]);
-        expect(offered).toEqual(["Hi Anna, **see** the guide"]);
-        expect(sent()).toHaveLength(1);
+    it("sends a pasted picture with the typed text as one m.image event and empties the input", async () => {
+        const view = chat();
+        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide");
+        paste(view, photo());
+        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide");
+        await send();
+        await waitFor(() => expect(sent()).toHaveLength(1));
         expect(sent()[0]).toMatchObject({
-            "msgtype": "m.file",
+            "msgtype": "m.image",
             "body": "Hi Anna, **see** the guide",
-            "filename": "guide.pdf",
+            "filename": "photo.png",
             "format": "org.matrix.custom.html",
             "m.mentions": { user_ids: ["@anna:server"] },
         });
         expect(sent()[0].formatted_body).toContain("<strong>see</strong>");
         expect(sent()[0].formatted_body).toContain("https://matrix.to/#/@anna:server");
-        expect(clear).toHaveBeenCalled();
+        await waitFor(() => expect(input(view)).toHaveTextContent(""));
+        expect(localStorage.getItem(STORED)).toBeNull();
     });
 
-    it("keeps the mention when the caption is changed in the window", async () => {
-        input();
-        answer = (caption) => caption + "!";
-        await send([pdf()]);
+    it("takes the caption the same way from the file chooser and from a drop", async () => {
+        const view = chat();
+        const chooser = view.container.querySelector<HTMLInputElement>('input[type="file"]')!;
+        fireEvent.change(chooser, { target: { files: [pdf()] } });
+        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide");
+        Modal.forceCloseAllModals();
+
+        fireEvent.dragEnter(document.body, { dataTransfer: { types: ["Files"] } });
+        fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files: [pdf()] } });
+        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide");
+        await send();
+        await waitFor(() => expect(sent()).toHaveLength(1));
         expect(sent()[0]).toMatchObject({
-            "body": "Hi Anna, **see** the guide!",
-            "m.mentions": { user_ids: ["@anna:server"] },
+            msgtype: "m.file",
+            body: "Hi Anna, **see** the guide",
+            filename: "guide.pdf",
         });
-        expect(sent()[0].formatted_body).toContain("https://matrix.to/#/@anna:server");
     });
 
-    it("sends the file as before and keeps the input when the caption is emptied", async () => {
-        const { clear } = input();
-        answer = () => "";
-        await send([pdf()]);
-        expect(sent()[0].body).toBe("guide.pdf");
-        expect(sent()[0]).not.toHaveProperty("filename");
-        expect(clear).not.toHaveBeenCalled();
+    it("sends with Enter in the caption, keeping only the mentions whose pills are left", async () => {
+        draft(plain("Annabelle has the file. "), pill("Anna", "@anna:server"), plain(", please confirm."));
+        const view = chat();
+        paste(view, pdf());
+        const field = await caption();
+        act(() => {
+            document.getSelection()!.selectAllChildren(field);
+        });
+        await addTextToComposer(screen.getByRole("dialog"), "Annabelle has the file.");
+        expect(field).toHaveTextContent("Annabelle has the file.");
+        fireEvent.keyDown(field, { key: "Enter" });
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0].body).toBe("Annabelle has the file.");
+        expect(sent()[0]["m.mentions"]).toEqual({});
+        expect(sent()[0].formatted_body ?? "").not.toContain("matrix.to");
+        await waitFor(() => expect(input(view)).toHaveTextContent(""));
     });
 
-    it("offers the caption again after the file failed to go, keeping the input", async () => {
-        const { clear, model } = input();
+    it("leaves the input alone after a failed file, and the next file takes what is typed then", async () => {
         vi.mocked(client.uploadContent).mockRejectedValueOnce(new Error("offline"));
-        answer = () => "Edited in the window";
-        await send([pdf()]);
+        const view = chat();
+        paste(view, pdf("a.pdf"));
+        await addTextToComposer(screen.getByRole("dialog"), " edited in the window");
+        await send();
+        await screen.findByText("Upload Failed");
+        Modal.forceCloseAllModals();
         expect(sent()).toHaveLength(0);
-        expect(clear).not.toHaveBeenCalled();
-        expect(model.parts.map((p) => p.text).join("")).toBe("Hi Anna, **see** the guide");
+        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide");
 
-        answer = (caption) => caption;
-        await send([pdf()]);
-        expect(offered[1]).toBe("Edited in the window");
-        expect(sent()[0].body).toBe("Edited in the window");
-        expect(clear).toHaveBeenCalled();
+        await addTextToComposer(view.container, " and the second file");
+        paste(view, pdf("b.pdf"));
+        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide and the second file");
+        await send();
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ body: "Hi Anna, **see** the guide and the second file", filename: "b.pdf" });
+        await waitFor(() => expect(input(view)).toHaveTextContent(""));
     });
 
-    it("takes the caption from the input the file comes from: a thread's, not the main timeline's", async () => {
-        const main = input();
-        const thread = input(THREAD);
-        thread.model.reset([thread.model.partCreator.plain("In the thread").serialize()]);
-        await send([pdf()], THREAD);
-        expect(offered).toEqual(["In the thread"]);
-        expect(thread.clear).toHaveBeenCalled();
-        expect(main.clear).not.toHaveBeenCalled();
-    });
-
-    it("leaves the input alone when something new was typed while the file was going", async () => {
-        const { clear, model } = input();
+    it("clears the sent text when the chat was left and opened again before the file went", async () => {
         let release!: () => void;
         vi.mocked(client.uploadContent).mockImplementationOnce(
             () => new Promise((resolve) => (release = () => resolve({ content_uri: "mxc://server/file" }))),
         );
-        const going = send([pdf()]);
-        await vi.waitFor(() => expect(release).toBeDefined());
-        model.reset([model.partCreator.plain("Next post").serialize()]);
-        release();
-        await going;
-        expect(sent()).toHaveLength(1);
-        expect(clear).not.toHaveBeenCalled();
+        const first = chat();
+        paste(first, pdf());
+        await send();
+        await waitFor(() => expect(release).toBeDefined());
+        first.unmount();
+        expect(localStorage.getItem(STORED)).toContain("Anna");
+
+        const again = chat();
+        expect(input(again)).toHaveTextContent("Hi Anna, **see** the guide");
+        await act(async () => release());
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        await waitFor(() => expect(input(again)).toHaveTextContent(""));
+        again.unmount();
+        expect(localStorage.getItem(STORED)).toBeNull();
+    });
+
+    it("clears the stored draft of a chat that is not open when its file goes", async () => {
+        let release!: () => void;
+        vi.mocked(client.uploadContent).mockImplementationOnce(
+            () => new Promise((resolve) => (release = () => resolve({ content_uri: "mxc://server/file" }))),
+        );
+        const view = chat();
+        paste(view, pdf());
+        await send();
+        await waitFor(() => expect(release).toBeDefined());
+        view.unmount();
+        await act(async () => release());
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(localStorage.getItem(STORED)).toBeNull();
+    });
+
+    it("keeps what was typed in the input while the file was going", async () => {
+        let release!: () => void;
+        vi.mocked(client.uploadContent).mockImplementationOnce(
+            () => new Promise((resolve) => (release = () => resolve({ content_uri: "mxc://server/file" }))),
+        );
+        const view = chat();
+        paste(view, pdf());
+        await send();
+        await waitFor(() => expect(release).toBeDefined());
+        await addTextToComposer(view.container, " and more");
+        await act(async () => release());
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide and more");
+        expect(localStorage.getItem(STORED)).toContain("and more");
+    });
+
+    it("takes the caption from a thread's input, not the main timeline's", async () => {
+        const view = chat(THREAD);
+        await addTextToComposer(view.container, "In the thread");
+        paste(view, pdf());
+        expect(await caption()).toHaveTextContent("In the thread");
+        await send();
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0].body).toBe("In the thread");
+        expect(localStorage.getItem(STORED)).toContain("Anna");
+    });
+
+    it("sends the file as before and keeps the input when the caption is emptied", async () => {
+        const view = chat();
+        paste(view, pdf());
+        const field = await caption();
+        act(() => {
+            document.getSelection()!.selectAllChildren(field);
+        });
+        fireEvent.keyDown(field, { key: "Backspace" });
+        await addTextToComposer(screen.getByRole("dialog"), " ");
+        await send();
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0].body).toBe("guide.pdf");
+        expect(sent()[0]).not.toHaveProperty("filename");
+        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide");
     });
 
     it("gives only the first of several files a caption", async () => {
-        input();
-        await send([pdf("a.pdf"), pdf("b.pdf")]);
-        expect(offered).toEqual(["Hi Anna, **see** the guide", undefined]);
+        const view = chat();
+        paste(view, pdf("a.pdf"), pdf("b.pdf"));
+        expect(await caption()).toHaveTextContent("Hi Anna");
+        await send();
+        await waitFor(() => expect(screen.queryByRole("textbox", { name: "Add a caption" })).toBeNull());
+        fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
+        await waitFor(() => expect(sent()).toHaveLength(2));
         expect(sent().map((c) => c.body)).toEqual(["Hi Anna, **see** the guide", "b.pdf"]);
     });
 
-    it("offers no caption where WhatsApp drops it, in Telegram or in stock Element", async () => {
-        input();
-        confirm = false;
-        await send([song]);
-        room.currentState.setStateEvents([state("m.bridge", { protocol: { id: "telegram" } })]);
-        await send([pdf()]);
-        room.currentState.setStateEvents([state("m.bridge", { protocol: { id: "whatsapp" } })]);
-        SdkConfig.put({ brand: "Element" });
-        await send([pdf()]);
-        expect(offered).toEqual([undefined, undefined, undefined]);
-    });
-
-    describe("the window", () => {
-        it("shows the caption with Send, and Enter sends what is in the field", () => {
-            const onFinished = vi.fn();
-            render(<UploadConfirmDialog file={pdf()} caption="Hello, Anna" onFinished={onFinished} />);
-            const field = screen.getByRole("textbox", { name: "Add a caption" });
-            expect(field).toHaveValue("Hello, Anna");
-            expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
-            fireEvent.change(field, { target: { value: "Hello, everyone" } });
-            fireEvent.keyDown(field, { key: "Enter" });
-            expect(onFinished).toHaveBeenCalledWith(true, false, "Hello, everyone");
-        });
-
-        it("keeps Shift+Enter for a new line", () => {
-            const onFinished = vi.fn();
-            render(<UploadConfirmDialog file={pdf()} caption="Hello" onFinished={onFinished} />);
-            fireEvent.keyDown(screen.getByRole("textbox", { name: "Add a caption" }), { key: "Enter", shiftKey: true });
-            expect(onFinished).not.toHaveBeenCalled();
-        });
-
-        it("stays Element's Upload window without a caption", () => {
-            const onFinished = vi.fn();
-            render(<UploadConfirmDialog file={pdf()} onFinished={onFinished} />);
-            expect(screen.queryByRole("textbox", { name: "Add a caption" })).toBeNull();
-            fireEvent.click(screen.getByRole("button", { name: "Upload" }));
-            expect(onFinished).toHaveBeenCalledWith(true, false, undefined);
-        });
+    it.each([
+        ["audio, where WhatsApp drops a caption", song, () => {}],
+        [
+            "Telegram",
+            pdf,
+            () => room.currentState.setStateEvents([state("m.bridge", { protocol: { id: "telegram" } })]),
+        ],
+        ["stock Element", pdf, () => SdkConfig.put({ brand: "Element" })],
+    ])("keeps Element's Upload window for %s", async (_, file, setUp) => {
+        setUp();
+        const view = chat();
+        paste(view, file());
+        expect(await screen.findByRole("button", { name: "Upload" })).toBeInTheDocument();
+        expect(screen.queryByRole("textbox", { name: "Add a caption" })).toBeNull();
     });
 });

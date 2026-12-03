@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only OR GPL-3.0-only OR LicenseRef-Element-Com
 Please see LICENSE files in the repository root for full details.
 */
 
-import React, { useCallback, useState, type JSX } from "react";
+import React, { useCallback, type JSX } from "react";
 
 import { _t } from "../../../languageHandler";
 import BaseDialog from "./BaseDialog";
@@ -21,7 +21,7 @@ import {
     useCreateAutoDisposedViewModel,
 } from "@element-hq/web-shared-components";
 import { MediaPreviewGroupViewModel } from "../../../viewmodels/message-body/MediaPreviewGroupViewModel";
-import { CirqleCaptionField } from "../../../cirqle/CirqleCaption";
+import { type CirqleCaptionDraft, CirqleCaptionField } from "../../../cirqle/CirqleCaption";
 
 interface IProps {
     file: File;
@@ -29,9 +29,9 @@ interface IProps {
     currentIndex?: number;
     /** Defaults to 1. */
     totalFiles?: number;
-    /** CIRQLE: the caption the window starts with; undefined for no caption field. */
-    caption?: string;
-    onFinished: (uploadConfirmed: boolean, uploadAll?: boolean, caption?: string) => void;
+    /** CIRQLE: the input's draft for "Add a caption"; undefined for no caption field. */
+    caption?: CirqleCaptionDraft;
+    onFinished: (uploadConfirmed: boolean, uploadAll?: boolean) => void;
 }
 
 const previewableFormats = ["video", "audio", "image"];
@@ -104,11 +104,10 @@ export default function UploadConfirmDialog({
     file,
     currentIndex = 0,
     totalFiles = 1,
-    caption: initialCaption,
+    caption,
     onFinished,
 }: IProps): JSX.Element {
     const vm = useCreateAutoDisposedViewModel(() => new UploadPreviewViewModel(file));
-    const [caption, setCaption] = useState(initialCaption);
 
     let title: string;
     if (totalFiles > 1 && currentIndex !== undefined) {
@@ -125,12 +124,12 @@ export default function UploadConfirmDialog({
     }, [onFinished]);
 
     const onUploadClick = useCallback((): void => {
-        onFinished(true, false, caption);
-    }, [onFinished, caption]);
+        onFinished(true);
+    }, [onFinished]);
 
     const onUploadAllClick = useCallback((): void => {
-        onFinished(true, true, caption);
-    }, [onFinished, caption]);
+        onFinished(true, true);
+    }, [onFinished]);
 
     let uploadAllButton: JSX.Element | undefined;
     if (currentIndex + 1 < totalFiles) {
@@ -155,16 +154,14 @@ export default function UploadConfirmDialog({
                         <MediaPreviewGroupPreview vm={vm} />
                     </div>
                 </div>
-                {caption !== undefined && (
-                    <CirqleCaptionField value={caption} onChange={setCaption} onSend={onUploadClick} />
-                )}
+                {caption && <CirqleCaptionField draft={caption} onSend={onUploadClick} />}
             </div>
 
             <DialogButtons
-                primaryButton={caption !== undefined ? "Send" : _t("action|upload")}
+                primaryButton={caption ? "Send" : _t("action|upload")}
                 hasCancel={false}
                 onPrimaryButtonClick={onUploadClick}
-                focus={true}
+                focus={!caption}
             >
                 {uploadAllButton}
             </DialogButtons>

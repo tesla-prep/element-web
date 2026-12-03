@@ -12,26 +12,23 @@ SPDX-License-Identifier: AGPL-3.0-only
     max-width: 100%;
 }
 
-/* "Add a caption" under the file */
+/* "Add a caption" under the file: the input's editor in a rounded field */
 .cirqle_CaptionField {
-    display: block;
-    box-sizing: border-box;
-    width: 100%;
-    max-height: 140px;
     margin-top: var(--cpd-space-4x);
     padding: 10px 16px;
     border: 1px solid var(--cpd-color-border-interactive-secondary);
     border-radius: 22px;
     background: var(--cpd-color-bg-subtle-secondary);
     color: var(--cpd-color-text-primary);
-    font: inherit;
     font-size: 15px;
     line-height: 20px;
-    resize: none;
-    overflow-y: auto;
 }
 
-.cirqle_CaptionField:focus {
-    outline: none;
+.cirqle_CaptionField:focus-within {
     border-color: var(--cpd-color-border-focused);
+}
+
+.cirqle_CaptionField .mx_BasicMessageComposer_input {
+    max-height: 140px;
+    overflow-y: auto;
 }
