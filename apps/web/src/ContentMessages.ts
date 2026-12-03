@@ -712,10 +712,17 @@ export default class ContentMessages {
                         fileName: upload.fileName,
                     });
                 }
-                Modal.createDialog(ErrorDialog, {
-                    title: _t("upload_failed_title"),
-                    description: desc,
-                });
+                if (caption) {
+                    // CIRQLE: Retry sends this file again with its caption (cirqle/CirqleCaption.tsx)
+                    caption.failed(desc, () =>
+                        this.sendContentToRoom(file, roomId, relation, matrixClient, replyToEvent, undefined, caption),
+                    );
+                } else {
+                    Modal.createDialog(ErrorDialog, {
+                        title: _t("upload_failed_title"),
+                        description: desc,
+                    });
+                }
                 dis.dispatch<UploadErrorPayload>({ action: Action.UploadFailed, upload, error });
             }
         } finally {

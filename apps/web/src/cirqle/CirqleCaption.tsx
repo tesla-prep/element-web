@@ -12,7 +12,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 // they do before the page unloads. The caption is the event's body beside the file name
 // (Matrix media captions, MSC2530); the bridge sends it as the WhatsApp
 // caption. The input is not touched until the file is sent; then its draft is
-// cleared as after a sent message, unless it was changed meanwhile. Only the
+// cleared as after a sent message, unless it was changed meanwhile. A file that
+// failed can be sent again with its caption as the window left it. Only the
 // first of several files gets a caption, only in WhatsApp chats, and only for
 // kinds of file WhatsApp keeps a caption on (the bridge's room features; it
 // drops one on audio).
@@ -35,6 +36,9 @@ import { createMessageContent, EDITOR_STATE_STORAGE_PREFIX } from "../components
 import { getKeyBindingsManager } from "../KeyBindingsManager";
 import { KeyBindingAction } from "../accessibility/KeyboardShortcuts";
 import dis from "../dispatcher/dispatcher";
+import Modal from "../Modal";
+import QuestionDialog from "../components/views/dialogs/QuestionDialog";
+import { _t } from "../languageHandler";
 import { isCirqleMessenger } from "./CirqleFeatures";
 import { roomFeatures } from "./CirqleDelivery";
 import { networkOf } from "./CirqleInboxes";
@@ -67,6 +71,8 @@ export interface CirqleCaption {
     };
     /** The file went: its input's draft is cleared if it is still what the caption came from. */
     sent(): void;
+    /** The file did not go: Element's upload error, with Retry sending it again with this caption. */
+    failed(description: string, retry: () => void): void;
 }
 
 function msgtypeOf(file: File): string {
@@ -129,6 +135,15 @@ export function cirqleCaption(
             if (storedParts(draft.key) !== draft.parts) return;
             localStorage.removeItem(draft.key);
             dis.dispatch({ action: CIRQLE_DRAFT_SENT, key: draft.key }, true);
+        },
+        failed: (description, retry) => {
+            const { finished } = Modal.createDialog(QuestionDialog, {
+                title: _t("upload_failed_title"),
+                description,
+                button: _t("action|retry"),
+                cancelButton: _t("action|close"),
+            });
+            void finished.then(([again]) => again && retry());
         },
     };
 }

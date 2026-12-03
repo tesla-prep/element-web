@@ -225,6 +225,31 @@ describe("CIRQLE captions", () => {
         await waitFor(() => expect(input(view)).toHaveTextContent(""));
     });
 
+    it("sends a failed file again with the caption edited in the window, from an empty input", async () => {
+        localStorage.clear();
+        vi.mocked(client.uploadContent).mockRejectedValueOnce(new Error("offline"));
+        const view = chat();
+        paste(view, pdf());
+        await caption();
+        await addTextToComposer(screen.getByRole("dialog"), "Typed only in the window");
+        await send();
+        fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(sent()[0]).toMatchObject({ body: "Typed only in the window", filename: "guide.pdf" });
+        expect(input(view)).toHaveTextContent("");
+    });
+
+    it("closes a failed file's error without sending it", async () => {
+        vi.mocked(client.uploadContent).mockRejectedValueOnce(new Error("offline"));
+        const view = chat();
+        paste(view, pdf());
+        await send();
+        fireEvent.click(await screen.findByRole("button", { name: "Close" }));
+        await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
+        expect(sent()).toHaveLength(0);
+        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide");
+    });
+
     it("clears the sent text when the chat was left and opened again before the file went", async () => {
         let release!: () => void;
         vi.mocked(client.uploadContent).mockImplementationOnce(
