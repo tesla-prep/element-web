@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 // refusals come in English and are shown as they are. A community is the space
 // room its groups name as their parent.
 
-import React, { type JSX, useCallback, useEffect, useState } from "react";
+import React, { type JSX, useCallback, useEffect, useRef, useState } from "react";
 import { EventType, type MatrixClient, Method, type Room } from "matrix-js-sdk/src/matrix";
 import { logger } from "matrix-js-sdk/src/logger";
 
@@ -77,7 +77,22 @@ interface Props {
 
 export function CirqleInviteLinkDialog({ client, room, community, canReset, onFinished }: Props): JSX.Element {
     const { link, error, load } = useInviteLink(client, room);
+    const [confirmingReset, setConfirmingReset] = useState(false);
     const name = stripNetworkSuffix(room.name);
+    if (confirmingReset) {
+        return (
+            <QuestionDialog
+                title="Reset link?"
+                description={`The current link to “${name}” will stop working for everyone who has it. This can't be undone.`}
+                button="Reset link"
+                danger
+                onFinished={(confirmed) => {
+                    setConfirmingReset(false);
+                    if (confirmed) void load(true);
+                }}
+            />
+        );
+    }
     return (
         <BaseDialog
             className="cirqle_InviteLink"
@@ -96,13 +111,7 @@ export function CirqleInviteLinkDialog({ client, room, community, canReset, onFi
                         {link}
                     </a>
                     <QRCode data={link} className="cirqle_InviteLink_qr" width={200} />
-                    <InviteLinkButtons
-                        key={link}
-                        link={link}
-                        name={name}
-                        canReset={canReset}
-                        onReset={() => void load(true)}
-                    />
+                    <InviteLinkButtons link={link} canReset={canReset} onReset={() => setConfirmingReset(true)} />
                 </>
             )}
         </BaseDialog>
@@ -116,13 +125,17 @@ function useInviteLink(
 ): { link?: string; error?: string; load: (reset: boolean) => Promise<void> } {
     const [link, setLink] = useState<string>();
     const [error, setError] = useState<string>();
+    const latestRequest = useRef(0);
     const load = useCallback(
         async (reset: boolean): Promise<void> => {
+            const request = ++latestRequest.current;
             setLink(undefined);
             setError(undefined);
             try {
-                setLink(await fetchInviteLink(client, room, reset));
+                const result = await fetchInviteLink(client, room, reset);
+                if (request === latestRequest.current) setLink(result);
             } catch (e) {
+                if (request !== latestRequest.current) return;
                 logger.error("CIRQLE invite link failed", e);
                 setError(reasonOf(e));
             }
@@ -137,23 +150,12 @@ function useInviteLink(
 
 interface ButtonsProps {
     link: string;
-    name: string;
     canReset: boolean;
     onReset: () => void;
 }
 
-function InviteLinkButtons({ link, name, canReset, onReset }: ButtonsProps): JSX.Element {
+function InviteLinkButtons({ link, canReset, onReset }: ButtonsProps): JSX.Element {
     const [copied, setCopied] = useState(false);
-    const reset = async (): Promise<void> => {
-        const { finished } = Modal.createDialog(QuestionDialog, {
-            title: "Reset link?",
-            description: `The current link to “${name}” will stop working for everyone who has it. This can't be undone.`,
-            button: "Reset link",
-            danger: true,
-        });
-        const [confirmed] = await finished;
-        if (confirmed) onReset();
-    };
     return (
         <div className="cirqle_DeleteDialog_buttons">
             <button
@@ -173,11 +175,7 @@ function InviteLinkButtons({ link, name, canReset, onReset }: ButtonsProps): JSX
                 </button>
             )}
             {canReset && (
-                <button
-                    type="button"
-                    className="cirqle_DeleteDialog_button cirqle_InviteLink_reset"
-                    onClick={() => void reset()}
-                >
+                <button type="button" className="cirqle_DeleteDialog_button cirqle_InviteLink_reset" onClick={onReset}>
                     Reset link
                 </button>
             )}

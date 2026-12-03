@@ -11,10 +11,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "test-utils-rtl";
 import { type MatrixClient, MatrixError, MatrixEvent, Method, Room } from "matrix-js-sdk/src/matrix";
 import { stubClient } from "test-utils";
+import type { I18nApi } from "@element-hq/web-shared-components";
 
 import Modal from "../Modal";
-import QuestionDialog from "../components/views/dialogs/QuestionDialog";
-import { canInviteViaLink, CirqleInviteLinkDialog, communityOf, fetchInviteLink } from "./CirqleInviteLink";
+import type { ModuleApi } from "../modules/Api";
+import {
+    canInviteViaLink,
+    CirqleInviteLinkDialog,
+    communityOf,
+    fetchInviteLink,
+    openInviteLink,
+} from "./CirqleInviteLink";
+
+vi.mock("qrcode", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("qrcode")>()),
+    toDataURL: vi.fn(async (data: string) => `data:image/png;base64,${btoa(data)}`),
+}));
 
 describe("Invite to group via link", () => {
     let client: MatrixClient;
@@ -148,45 +160,73 @@ describe("Invite to group via link", () => {
         );
         expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
     });
-    it.each([
-        ["confirming asks WhatsApp for a new link", true],
-        ["cancelling sends nothing", false],
-    ])("Reset link asks first: %s", async (_, confirmed) => {
-        const request = vi
-            .fn()
-            .mockResolvedValueOnce({ link: "https://chat.whatsapp.com/qaLink" })
-            .mockResolvedValueOnce({ link: "https://chat.whatsapp.com/qaNewLink" });
-        client.http.authedRequest = request;
-        vi.spyOn(Modal, "createDialog").mockImplementation(
-            () =>
-                ({ finished: Promise.resolve([confirmed]), close: vi.fn() }) as unknown as ReturnType<
-                    typeof Modal.createDialog
-                >,
-        );
-        render(
-            <CirqleInviteLinkDialog
-                client={client}
-                room={room("!g:server", "whatsapp", "1@g.us")}
-                community={false}
-                canReset
-                onFinished={vi.fn()}
-            />,
-        );
-        await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Reset link" })));
 
-        expect(Modal.createDialog).toHaveBeenCalledWith(
-            QuestionDialog,
-            expect.objectContaining({ title: "Reset link?", button: "Reset link", danger: true }),
-        );
-        if (confirmed) {
-            expect(await screen.findByText("https://chat.whatsapp.com/qaNewLink")).toBeTruthy();
-            expect(request).toHaveBeenCalledTimes(2);
-            expect(request.mock.calls[1][3]).toEqual({ room_id: "!g:server", reset: true });
-        } else {
-            expect(screen.getByText("https://chat.whatsapp.com/qaLink")).toBeTruthy();
-            expect(request).toHaveBeenCalledTimes(1);
-            expect(request.mock.calls[0][3]).toEqual({ room_id: "!g:server", reset: false });
-        }
+    describe("Reset link in the real modal", () => {
+        const oldLink = "https://chat.whatsapp.com/qaLink";
+        const newLink = "https://chat.whatsapp.com/qaNewLink";
+        let originalModuleApi: ModuleApi;
+
+        beforeEach(() => {
+            originalModuleApi = window.mxModuleApi;
+            window.mxModuleApi = { i18n: {} as I18nApi } as ModuleApi;
+        });
+
+        afterEach(async () => {
+            await act(async () => Modal.forceCloseAllModals());
+            window.mxModuleApi = originalModuleApi;
+        });
+
+        const openConfirmation = async (): Promise<void> => {
+            await act(async () => openInviteLink(client, room("!g:server", "whatsapp", "1@g.us"), false, true));
+            expect(await screen.findByRole("link", { name: oldLink })).toHaveAttribute("href", oldLink);
+            fireEvent.click(screen.getByRole("button", { name: "Reset link" }));
+            expect(await screen.findByRole("dialog", { name: "Reset link?" })).toBeVisible();
+        };
+
+        it("updates the link, QR and Copy in place even if an older load answers last", async () => {
+            const stale = Promise.withResolvers<{ link: string }>();
+            const reset = Promise.withResolvers<{ link: string }>();
+            const request = vi
+                .fn()
+                .mockResolvedValue({ link: oldLink })
+                .mockReturnValueOnce(stale.promise)
+                .mockResolvedValueOnce({ link: oldLink })
+                .mockReturnValueOnce(reset.promise);
+            client.http.authedRequest = request;
+            const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+            await openConfirmation();
+            expect(request.mock.calls.map((call) => call[3])).toEqual([
+                { room_id: "!g:server", reset: false },
+                { room_id: "!g:server", reset: false },
+            ]);
+            await act(async () => fireEvent.click(screen.getByRole("button", { name: "Reset link" })));
+            expect(request.mock.calls[2][3]).toEqual({ room_id: "!g:server", reset: true });
+            expect(screen.queryByRole("link", { name: oldLink })).not.toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+
+            await act(async () => reset.resolve({ link: newLink }));
+            expect(await screen.findByRole("link", { name: newLink })).toHaveAttribute("href", newLink);
+            await act(async () => stale.resolve({ link: oldLink }));
+            expect(screen.queryByRole("link", { name: oldLink })).not.toBeInTheDocument();
+            expect(screen.getByRole("dialog", { name: "Invite to group via link" })).toBeVisible();
+            expect(await screen.findByRole("img", { name: "QR Code" })).toHaveAttribute(
+                "src",
+                `data:image/png;base64,${btoa(newLink)}`,
+            );
+            fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+            expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
+            expect(copy).toHaveBeenCalledExactlyOnceWith(newLink);
+            expect(request).toHaveBeenCalledTimes(3);
+        });
+
+        it("cancels without sending another request or replacing the link", async () => {
+            await openConfirmation();
+            const request = vi.mocked(client.http.authedRequest);
+            const callsBeforeCancel = request.mock.calls.length;
+            await act(async () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })));
+            expect(await screen.findByRole("link", { name: oldLink })).toHaveAttribute("href", oldLink);
+            expect(request).toHaveBeenCalledTimes(callsBeforeCancel);
+        });
     });
 
     it("says the server needs an update while the homeserver does not know the route", async () => {
