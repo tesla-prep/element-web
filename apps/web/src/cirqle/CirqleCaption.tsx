@@ -14,8 +14,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 // caption. The input is not touched until the file's event is made: from then
 // on Element's own queue holds the text (sent, or not sent with its Resend), so
 // the input's text is cleared as after a sent message. If the file fails before
-// that (its upload failed or was refused), the caption as the window left it
-// goes back to the input. Either way an input changed meanwhile is left as it
+// that (its upload failed or was refused), or its window is closed, the caption
+// as the window left it goes back to the input. Either way an input changed meanwhile is left as it
 // is. Only the
 // first of several files gets a caption, only in WhatsApp chats, and only for
 // kinds of file WhatsApp keeps a caption on (the bridge's room features; it
@@ -71,7 +71,7 @@ export interface CirqleCaption {
     };
     /** The file's event is made: Element's queue holds the caption, and the input's text is cleared. */
     sent(): void;
-    /** The file did not go: the caption goes back to the input. */
+    /** The file did not go (its window was closed, or it failed before its event): the caption goes back to the input. */
     failed(): void;
 }
 

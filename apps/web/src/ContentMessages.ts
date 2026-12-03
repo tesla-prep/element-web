@@ -510,11 +510,14 @@ export default class ContentMessages {
                     caption: draft,
                 });
                 const [shouldContinue, shouldUploadAll] = await finished;
-                if (!shouldContinue) break;
+                caption = cirqleCaption(draft, matrixClient, replyToEvent ?? undefined); // CIRQLE
+                if (!shouldContinue) {
+                    caption?.failed(); // CIRQLE: the window was closed, so the caption goes back to the input
+                    break;
+                }
                 if (shouldUploadAll) {
                     uploadAll = true;
                 }
-                caption = cirqleCaption(draft, matrixClient, replyToEvent ?? undefined); // CIRQLE
             }
             sentFileTypes.push(file.type.split("/")[0]);
 

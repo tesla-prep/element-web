@@ -248,6 +248,21 @@ describe("CIRQLE captions", () => {
         await waitFor(() => expect(input(view)).toHaveTextContent("Typed only in the window"));
     });
 
+    it.each([
+        ["the input's text", undefined, "Hi Anna, **see** the guide edited in the window"],
+        ["an empty input", "", " edited in the window"],
+    ])("puts a caption edited in the window in %s when the window is closed", async (_, stored, expected) => {
+        if (stored === "") localStorage.clear();
+        const view = chat();
+        paste(view, pdf());
+        await caption();
+        await addTextToComposer(screen.getByRole("dialog"), " edited in the window");
+        fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        expect(sent()).toHaveLength(0);
+        await waitFor(() => expect(input(view)).toHaveTextContent(expected.trim()));
+    });
+
     it("leaves an input changed during the upload as it is when the file fails", async () => {
         let fail!: () => void;
         vi.mocked(client.uploadContent).mockImplementationOnce(
