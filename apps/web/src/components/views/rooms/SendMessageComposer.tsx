@@ -69,7 +69,7 @@ import { type RoomUploadViewModel, useRoomUploadViewModel } from "../../../viewm
 import { type MessageComposerUrlPreviewViewModel } from "../../../viewmodels/composer/MessageComposerUrlPreviewViewModel";
 import { linksIn } from "../../../utils/UrlUtils";
 import { type MessageComposerUrlPreviewSnapshot } from "@element-hq/web-shared-components";
-import { setCirqleCaptionDraft } from "../../../cirqle/CirqleCaption";
+import { addCirqleCaptionDraft, cirqleDraftKey } from "../../../cirqle/CirqleCaption";
 
 // The prefix used when persisting editor drafts to localstorage.
 export const EDITOR_STATE_STORAGE_PREFIX = "mx_cider_state_";
@@ -182,11 +182,11 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
     public componentDidMount(): void {
         window.addEventListener("beforeunload", this.saveStoredEditorState);
         this.dispatcherRef = dis.register(this.onAction);
-        // CIRQLE: what is typed here becomes the caption of a file sent from this chat (cirqle/CirqleCaption.tsx)
-        this.forgetCirqleCaptionDraft = setCirqleCaptionDraft(this.props.room.roomId, {
+        // CIRQLE: what is typed here can go as a file's caption (cirqle/CirqleCaption.tsx)
+        this.forgetCirqleCaptionDraft = addCirqleCaptionDraft({
+            key: () => cirqleDraftKey(this.props.room.roomId, this.props.relation),
             model: this.model,
-            content: (replyToEvent) =>
-                createMessageContent(this.props.mxClient.getSafeUserId(), this.model, replyToEvent, undefined),
+            content: createMessageContent,
             clear: () => {
                 this.model.reset([]);
                 this.clearStoredEditorState();

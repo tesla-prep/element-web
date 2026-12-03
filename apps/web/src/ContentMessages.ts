@@ -60,7 +60,13 @@ import { doMaybeLocalRoomAction } from "./utils/local-room";
 import { blobIsAnimated } from "./utils/Image.ts";
 import { PosthogAnalytics } from "./PosthogAnalytics.ts";
 import { cacheUploadedMedia } from "./utils/UploadedMediaCache";
-import { type CirqleCaption, cirqleCaptionFor, cirqleCaptionSent, takeCirqleCaption } from "./cirqle/CirqleCaption";
+import {
+    type CirqleCaption,
+    cirqleCaptionFailed,
+    cirqleCaptionFor,
+    cirqleCaptionSent,
+    takeCirqleCaption,
+} from "./cirqle/CirqleCaption";
 
 // scraped out of a macOS hidpi (5660ppm) screenshot png
 //                  5669 px (x-axis)      , 5669 px (y-axis)      , per metre
@@ -506,16 +512,14 @@ export default class ContentMessages {
                     file,
                     currentIndex: i,
                     totalFiles: okFiles.length,
-                    caption: cirqleCaptionFor(matrixClient.getRoom(roomId), file, i), // CIRQLE
+                    caption: cirqleCaptionFor(matrixClient.getRoom(roomId), relation, file, i), // CIRQLE
                 });
                 const [shouldContinue, shouldUploadAll, captionText] = await finished;
                 if (!shouldContinue) break;
                 if (shouldUploadAll) {
                     uploadAll = true;
                 }
-                if (captionText !== undefined) {
-                    caption = takeCirqleCaption(roomId, captionText, matrixClient.getSafeUserId(), replyToEvent); // CIRQLE
-                }
+                caption = takeCirqleCaption(matrixClient, roomId, relation, captionText, replyToEvent); // CIRQLE
             }
             sentFileTypes.push(file.type.split("/")[0]);
 
@@ -688,7 +692,7 @@ export default class ContentMessages {
             const threadId = relation?.rel_type === THREAD_RELATION_TYPE.name ? relation.event_id : null;
 
             const response = await matrixClient.sendMessage(roomId, threadId ?? null, content as MediaEventContent);
-            cirqleCaptionSent(roomId, caption); // CIRQLE
+            cirqleCaptionSent(caption); // CIRQLE
 
             if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
                 sendRoundTripMetric(matrixClient, roomId, response.event_id);
@@ -697,6 +701,7 @@ export default class ContentMessages {
             dis.dispatch<UploadFinishedPayload>({ action: Action.UploadFinished, upload });
             dis.dispatch({ action: "message_sent" });
         } catch (error) {
+            cirqleCaptionFailed(caption); // CIRQLE
             // Unwrap UploadFailedError to get the underlying error
             const unwrappedError = error instanceof UploadFailedError && error.cause ? error.cause : error;
 
