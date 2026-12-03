@@ -12,7 +12,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 // refusals come in English and are shown as they are. A community is the space
 // room its groups name as their parent.
 
-import React, { type JSX, useCallback, useEffect, useRef, useState } from "react";
+import React, {
+    createRef,
+    type JSX,
+    type Ref,
+    useCallback,
+    useEffect,
+    useImperativeHandle,
+    useRef,
+    useState,
+} from "react";
 import { EventType, type MatrixClient, Method, type Room } from "matrix-js-sdk/src/matrix";
 import { logger } from "matrix-js-sdk/src/logger";
 
@@ -64,7 +73,17 @@ export async function fetchInviteLink(client: MatrixClient, room: Room, reset: b
 }
 
 export function openInviteLink(client: MatrixClient, room: Room, community: boolean, canReset: boolean): void {
-    Modal.createDialog(CirqleInviteLinkDialog, { client, room, community, canReset });
+    const cancelReset = createRef<() => boolean>();
+    Modal.createDialog(
+        CirqleInviteLinkDialog,
+        { client, room, community, canReset, cancelReset },
+        undefined,
+        false,
+        false,
+        {
+            onBeforeClose: async (reason) => reason !== "backgroundClick" || !cancelReset.current?.(),
+        },
+    );
 }
 
 interface Props {
@@ -72,12 +91,22 @@ interface Props {
     room: Room;
     community: boolean;
     canReset: boolean;
+    cancelReset?: Ref<() => boolean>;
     onFinished: () => void;
 }
 
-export function CirqleInviteLinkDialog({ client, room, community, canReset, onFinished }: Props): JSX.Element {
+export function CirqleInviteLinkDialog(props: Props): JSX.Element {
+    const { client, room, community, canReset, cancelReset, onFinished } = props;
     const { link, error, load } = useInviteLink(client, room);
     const [confirmingReset, setConfirmingReset] = useState(false);
+    useImperativeHandle(
+        cancelReset,
+        () => () => {
+            if (confirmingReset) setConfirmingReset(false);
+            return confirmingReset;
+        },
+        [confirmingReset],
+    );
     const name = stripNetworkSuffix(room.name);
     if (confirmingReset) {
         return (

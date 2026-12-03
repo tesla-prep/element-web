@@ -227,6 +227,21 @@ describe("Invite to group via link", () => {
             expect(await screen.findByRole("link", { name: oldLink })).toHaveAttribute("href", oldLink);
             expect(request).toHaveBeenCalledTimes(callsBeforeCancel);
         });
+
+        it("clicking the backdrop cancels confirmation but still closes the invite dialog normally", async () => {
+            await openConfirmation();
+            const request = vi.mocked(client.http.authedRequest);
+            const callsBeforeClick = request.mock.calls.length;
+            await act(async () => fireEvent.click(screen.getByTestId("dialog-background")));
+            expect(Modal.hasDialogs()).toBe(true);
+            expect(screen.queryByRole("dialog", { name: "Reset link?" })).not.toBeInTheDocument();
+            expect(screen.getByRole("link", { name: oldLink })).toHaveAttribute("href", oldLink);
+            expect(request).toHaveBeenCalledTimes(callsBeforeClick);
+
+            await act(async () => fireEvent.click(screen.getByTestId("dialog-background")));
+            expect(Modal.hasDialogs()).toBe(false);
+            expect(request).toHaveBeenCalledTimes(callsBeforeClick);
+        });
     });
 
     it("says the server needs an update while the homeserver does not know the route", async () => {
