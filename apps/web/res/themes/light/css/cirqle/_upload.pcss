@@ -1,0 +1,37 @@
+/*
+Copyright 2026 CIRQLE.
+
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+
+/* The window that confirms a file (cirqle/CirqleCaption.tsx) */
+
+/* The preview fits a phone: no wider than the window */
+.mx_UploadConfirmDialog_previewInner,
+.mx_UploadConfirmDialog_previewInner > * {
+    max-width: 100%;
+}
+
+/* "Add a caption" under the file */
+.cirqle_CaptionField {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    max-height: 140px;
+    margin-top: var(--cpd-space-4x);
+    padding: 10px 16px;
+    border: 1px solid var(--cpd-color-border-interactive-secondary);
+    border-radius: 22px;
+    background: var(--cpd-color-bg-subtle-secondary);
+    color: var(--cpd-color-text-primary);
+    font: inherit;
+    font-size: 15px;
+    line-height: 20px;
+    resize: none;
+    overflow-y: auto;
+}
+
+.cirqle_CaptionField:focus {
+    outline: none;
+    border-color: var(--cpd-color-border-focused);
+}

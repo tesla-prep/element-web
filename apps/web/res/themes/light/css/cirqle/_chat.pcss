@@ -944,31 +944,3 @@ slots by their data-testid.
     color: var(--cpd-color-text-secondary);
     font-size: 22px;
 }
-/* The file's preview fits a phone, as wide as its caption (Element's is 478px) */
-.mx_UploadConfirmDialog {
-    --MediaPreview-width: min(478px, 100%);
-}
-
-/* "Add a caption" under a file about to be sent (cirqle/CirqleCaption.tsx) */
-.cirqle_CaptionField {
-    display: block;
-    box-sizing: border-box;
-    width: 100%;
-    max-height: 140px;
-    margin-top: var(--cpd-space-4x);
-    padding: 10px 16px;
-    border: 1px solid var(--cirqle-pill-line);
-    border-radius: 22px;
-    background: var(--cirqle-pill);
-    color: var(--cirqle-ink);
-    font: inherit;
-    font-size: 15px;
-    line-height: 20px;
-    resize: none;
-    overflow-y: auto;
-}
-
-.cirqle_CaptionField:focus {
-    outline: none;
-    border-color: var(--cirqle-green);
-}
