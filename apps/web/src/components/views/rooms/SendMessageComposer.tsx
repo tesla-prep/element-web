@@ -69,6 +69,7 @@ import { type RoomUploadViewModel, useRoomUploadViewModel } from "../../../viewm
 import { type MessageComposerUrlPreviewViewModel } from "../../../viewmodels/composer/MessageComposerUrlPreviewViewModel";
 import { linksIn } from "../../../utils/UrlUtils";
 import { type MessageComposerUrlPreviewSnapshot } from "@element-hq/web-shared-components";
+import { setCirqleCaptionDraft } from "../../../cirqle/CirqleCaption";
 
 // The prefix used when persisting editor drafts to localstorage.
 export const EDITOR_STATE_STORAGE_PREFIX = "mx_cider_state_";
@@ -157,6 +158,7 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
     private currentlyComposedEditorState: SerializedPart[] | null = null;
     private dispatcherRef?: string;
     private sendHistoryManager: SendHistoryManager;
+    private forgetCirqleCaptionDraft?: () => void;
 
     public constructor(props: ISendMessageComposerProps, context: React.ContextType<typeof RoomContext>) {
         super(props, context);
@@ -180,6 +182,16 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
     public componentDidMount(): void {
         window.addEventListener("beforeunload", this.saveStoredEditorState);
         this.dispatcherRef = dis.register(this.onAction);
+        // CIRQLE: what is typed here becomes the caption of a file sent from this chat (cirqle/CirqleCaption.tsx)
+        this.forgetCirqleCaptionDraft = setCirqleCaptionDraft(this.props.room.roomId, {
+            model: this.model,
+            content: (replyToEvent) =>
+                createMessageContent(this.props.mxClient.getSafeUserId(), this.model, replyToEvent, undefined),
+            clear: () => {
+                this.model.reset([]);
+                this.clearStoredEditorState();
+            },
+        });
     }
 
     public componentDidUpdate(prevProps: ISendMessageComposerProps): void {
@@ -512,6 +524,7 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
     }
 
     public componentWillUnmount(): void {
+        this.forgetCirqleCaptionDraft?.();
         dis.unregister(this.dispatcherRef);
         window.removeEventListener("beforeunload", this.saveStoredEditorState);
         this.saveStoredEditorState();

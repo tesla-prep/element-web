@@ -60,6 +60,7 @@ import { doMaybeLocalRoomAction } from "./utils/local-room";
 import { blobIsAnimated } from "./utils/Image.ts";
 import { PosthogAnalytics } from "./PosthogAnalytics.ts";
 import { cacheUploadedMedia } from "./utils/UploadedMediaCache";
+import { type CirqleCaption, cirqleCaptionFor, cirqleCaptionSent, takeCirqleCaption } from "./cirqle/CirqleCaption";
 
 // scraped out of a macOS hidpi (5660ppm) screenshot png
 //                  5669 px (x-axis)      , 5669 px (y-axis)      , per metre
@@ -499,16 +500,21 @@ export default class ContentMessages {
             const file = okFiles[i];
             const loopPromiseBefore = promBefore;
 
+            let caption: CirqleCaption | undefined;
             if (!uploadAll) {
                 const { finished } = Modal.createDialog(UploadConfirmDialog, {
                     file,
                     currentIndex: i,
                     totalFiles: okFiles.length,
+                    caption: cirqleCaptionFor(matrixClient.getRoom(roomId), file, i), // CIRQLE
                 });
-                const [shouldContinue, shouldUploadAll] = await finished;
+                const [shouldContinue, shouldUploadAll, captionText] = await finished;
                 if (!shouldContinue) break;
                 if (shouldUploadAll) {
                     uploadAll = true;
+                }
+                if (captionText !== undefined) {
+                    caption = takeCirqleCaption(roomId, captionText, matrixClient.getSafeUserId(), replyToEvent); // CIRQLE
                 }
             }
             sentFileTypes.push(file.type.split("/")[0]);
@@ -523,6 +529,7 @@ export default class ContentMessages {
                         matrixClient,
                         replyToEvent ?? undefined,
                         loopPromiseBefore,
+                        caption,
                     ),
                 matrixClient,
             );
@@ -591,6 +598,7 @@ export default class ContentMessages {
         matrixClient: MatrixClient,
         replyToEvent: MatrixEvent | undefined,
         promBefore?: Promise<any>,
+        caption?: CirqleCaption,
     ): Promise<void> {
         const fileName = file.name || _t("common|attachment");
         const content: Omit<MediaEventContent, "info"> & { info: Partial<MediaEventInfo> } = {
@@ -607,6 +615,8 @@ export default class ContentMessages {
         if (replyToEvent) {
             addReplyToMessageContent(content, replyToEvent);
         }
+        // CIRQLE: a caption is the body, with the file's name beside it (cirqle/CirqleCaption.tsx)
+        if (caption) Object.assign(content, caption, { filename: fileName });
 
         if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
             decorateStartSendingTime(content);
@@ -678,6 +688,7 @@ export default class ContentMessages {
             const threadId = relation?.rel_type === THREAD_RELATION_TYPE.name ? relation.event_id : null;
 
             const response = await matrixClient.sendMessage(roomId, threadId ?? null, content as MediaEventContent);
+            cirqleCaptionSent(roomId, caption); // CIRQLE
 
             if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
                 sendRoundTripMetric(matrixClient, roomId, response.event_id);
