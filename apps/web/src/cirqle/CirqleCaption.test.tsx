@@ -10,11 +10,13 @@ import "vitest-canvas-mock";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "test-utils-rtl";
-import { type IEventRelation, type MatrixClient, MatrixEvent, Room } from "matrix-js-sdk/src/matrix";
+import { HTTPError, type IEventRelation, type MatrixClient, MatrixEvent, Room } from "matrix-js-sdk/src/matrix";
 import { getRoomContext, stubClient } from "test-utils";
 
 import SdkConfig from "../SdkConfig";
 import Modal from "../Modal";
+import ContentMessages from "../ContentMessages";
+import defaultDispatcher from "../dispatcher/dispatcher";
 import MatrixClientContext from "../contexts/MatrixClientContext";
 import { SDKContext } from "../contexts/SDKContext";
 import { SDKContextClass } from "../contexts/SDKContextClass";
@@ -207,49 +209,84 @@ describe("CIRQLE captions", () => {
         await waitFor(() => expect(input(view)).toHaveTextContent(""));
     });
 
-    it("leaves the input alone after a failed file, and the next file takes what is typed then", async () => {
+    it("puts the caption edited in the window back in the input after a failed upload", async () => {
         vi.mocked(client.uploadContent).mockRejectedValueOnce(new Error("offline"));
         const view = chat();
         paste(view, pdf("a.pdf"));
+        await caption();
         await addTextToComposer(screen.getByRole("dialog"), " edited in the window");
         await send();
         await screen.findByText("Upload Failed");
         Modal.forceCloseAllModals();
         expect(sent()).toHaveLength(0);
-        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide");
+        await waitFor(() => expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide edited in the window"));
+        expect(within(input(view)).getByText("Anna")).toHaveClass("mx_Pill");
 
-        await addTextToComposer(view.container, " and the second file");
         paste(view, pdf("b.pdf"));
-        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide and the second file");
+        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide edited in the window");
         await send();
         await waitFor(() => expect(sent()).toHaveLength(1));
-        expect(sent()[0]).toMatchObject({ body: "Hi Anna, **see** the guide and the second file", filename: "b.pdf" });
+        expect(sent()[0]).toMatchObject({
+            "body": "Hi Anna, **see** the guide edited in the window",
+            "filename": "b.pdf",
+            "m.mentions": { user_ids: ["@anna:server"] },
+        });
         await waitFor(() => expect(input(view)).toHaveTextContent(""));
     });
 
-    it("sends a failed file again with the caption edited in the window, from an empty input", async () => {
+    it("puts a caption typed only in the window in the empty input when the file is refused as too large", async () => {
         localStorage.clear();
-        vi.mocked(client.uploadContent).mockRejectedValueOnce(new Error("offline"));
+        vi.mocked(client.uploadContent).mockRejectedValueOnce(new HTTPError("too large", 413));
         const view = chat();
         paste(view, pdf());
         await caption();
         await addTextToComposer(screen.getByRole("dialog"), "Typed only in the window");
         await send();
-        fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
-        await waitFor(() => expect(sent()).toHaveLength(1));
-        expect(sent()[0]).toMatchObject({ body: "Typed only in the window", filename: "guide.pdf" });
-        expect(input(view)).toHaveTextContent("");
+        await screen.findByText("Upload Failed");
+        Modal.forceCloseAllModals();
+        expect(sent()).toHaveLength(0);
+        await waitFor(() => expect(input(view)).toHaveTextContent("Typed only in the window"));
     });
 
-    it("closes a failed file's error without sending it", async () => {
-        vi.mocked(client.uploadContent).mockRejectedValueOnce(new Error("offline"));
+    it("leaves an input changed during the upload as it is when the file fails", async () => {
+        let fail!: () => void;
+        vi.mocked(client.uploadContent).mockImplementationOnce(
+            () => new Promise((_, reject) => (fail = () => reject(new Error("offline")))),
+        );
+        const view = chat();
+        paste(view, pdf());
+        await caption();
+        await addTextToComposer(screen.getByRole("dialog"), " edited in the window");
+        await send();
+        await waitFor(() => expect(fail).toBeDefined());
+        await addTextToComposer(view.container, " and more");
+        await act(async () => fail());
+        await screen.findByText("Upload Failed");
+        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide and more");
+    });
+
+    it("empties the input once the file's event is made, even if sending it fails", async () => {
+        vi.mocked(client.sendMessage).mockRejectedValueOnce(new Error("offline"));
         const view = chat();
         paste(view, pdf());
         await send();
-        fireEvent.click(await screen.findByRole("button", { name: "Close" }));
-        await waitFor(() => expect(screen.queryByRole("button", { name: "Retry" })).toBeNull());
-        expect(sent()).toHaveLength(0);
-        expect(input(view)).toHaveTextContent("Hi Anna, **see** the guide");
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        await waitFor(() => expect(input(view)).toHaveTextContent(""));
+    });
+
+    it("asks the open input for its text when the upload starts inside a dispatch (a widget's snapshot)", async () => {
+        const view = chat();
+        paste(view, pdf());
+        await caption();
+        Modal.forceCloseAllModals();
+        await addTextToComposer(view.container, " and the latest");
+        const token = defaultDispatcher.register((payload) => {
+            if (payload.action !== "qa_snapshot") return;
+            void ContentMessages.sharedInstance().sendContentListToRoom([pdf()], ROOM, undefined, undefined, client);
+        });
+        defaultDispatcher.dispatch({ action: "qa_snapshot" }, true);
+        expect(await caption()).toHaveTextContent("Hi Anna, **see** the guide and the latest");
+        defaultDispatcher.unregister(token);
     });
 
     it("clears the sent text when the chat was left and opened again before the file went", async () => {

@@ -502,7 +502,7 @@ export default class ContentMessages {
 
             let caption: CirqleCaption | undefined;
             if (!uploadAll) {
-                const draft = cirqleCaptionDraft(matrixClient.getRoom(roomId), relation, file, i); // CIRQLE
+                const draft = await cirqleCaptionDraft(matrixClient.getRoom(roomId), relation, file, i); // CIRQLE
                 const { finished } = Modal.createDialog(UploadConfirmDialog, {
                     file,
                     currentIndex: i,
@@ -685,8 +685,8 @@ export default class ContentMessages {
             if (upload.cancelled) throw new UploadCanceledError();
             const threadId = relation?.rel_type === THREAD_RELATION_TYPE.name ? relation.event_id : null;
 
+            caption?.sent(); // CIRQLE: the event is made now, and Element's queue holds the caption
             const response = await matrixClient.sendMessage(roomId, threadId ?? null, content as MediaEventContent);
-            caption?.sent(); // CIRQLE
 
             if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
                 sendRoundTripMetric(matrixClient, roomId, response.event_id);
@@ -695,6 +695,8 @@ export default class ContentMessages {
             dis.dispatch<UploadFinishedPayload>({ action: Action.UploadFinished, upload });
             dis.dispatch({ action: "message_sent" });
         } catch (error) {
+            // CIRQLE: no event was made, so the caption goes back to the input (cirqle/CirqleCaption.tsx)
+            if (error instanceof UploadFailedError || error instanceof UploadCanceledError) caption?.failed();
             // Unwrap UploadFailedError to get the underlying error
             const unwrappedError = error instanceof UploadFailedError && error.cause ? error.cause : error;
 
@@ -711,17 +713,10 @@ export default class ContentMessages {
                         fileName: upload.fileName,
                     });
                 }
-                // CIRQLE: with a caption, Retry sends this file again with it (cirqle/CirqleCaption.tsx)
-                const retry = (): Promise<void> =>
-                    this.sendContentToRoom(file, roomId, relation, matrixClient, replyToEvent, undefined, caption);
-                if (caption) {
-                    caption.failed(desc, retry);
-                } else {
-                    Modal.createDialog(ErrorDialog, {
-                        title: _t("upload_failed_title"),
-                        description: desc,
-                    });
-                }
+                Modal.createDialog(ErrorDialog, {
+                    title: _t("upload_failed_title"),
+                    description: desc,
+                });
                 dis.dispatch<UploadErrorPayload>({ action: Action.UploadFailed, upload, error });
             }
         } finally {

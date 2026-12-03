@@ -595,12 +595,9 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
                     this.editorRef.current?.insertPlaintext(payload.text);
                 }
                 break;
-            case CIRQLE_DRAFT: // CIRQLE: a file's caption reads this draft, and empties it once sent
+            case CIRQLE_DRAFT: // CIRQLE: a file's caption reads this draft and sets its text
                 if (payload.key !== this.editorStateKey) break;
-                if (payload.clear) {
-                    this.model.reset([]);
-                    this.editorRef.current?.clearUndoHistory();
-                }
+                if (payload.parts) this.model.reset(payload.parts);
                 this.saveStoredEditorState();
                 break;
         }
