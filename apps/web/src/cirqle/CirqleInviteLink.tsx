@@ -1,0 +1,170 @@
+/*
+Copyright 2026 CIRQLE.
+
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+
+// «Invite to group via link» and, in a community's group, «Invite to community
+// via link» (VLA-1722), as WhatsApp has them: the link, Copy link, Share link,
+// its QR code and, where our number is an admin, Reset link. The relay bot
+// (POST /_matrix/client/unstable/com.cirqle/invite_link) asks WhatsApp for the
+// link through one of our numbers in the group, an admin when there is one; its
+// refusals come in English and are shown as they are. A community is the space
+// room its groups name as their parent.
+
+import React, { type JSX, useCallback, useEffect, useState } from "react";
+import { EventType, type MatrixClient, MatrixError, Method, type Room } from "matrix-js-sdk/src/matrix";
+import { logger } from "matrix-js-sdk/src/logger";
+
+import Modal from "../Modal";
+import BaseDialog from "../components/views/dialogs/BaseDialog";
+import QuestionDialog from "../components/views/dialogs/QuestionDialog";
+import QRCode from "../components/views/elements/QRCode";
+import Spinner from "../components/views/elements/Spinner";
+import { copyPlaintext } from "../utils/strings";
+import { chatKind, type Inbox, networkOf, stripNetworkSuffix } from "./CirqleInboxes";
+import { ADMIN_LEVEL } from "./CirqleGroupAdmin";
+
+/** The relay bot waits up to 90 s for WhatsApp. */
+const INVITE_LINK_TIMEOUT_MS = 120 * 1000;
+
+/** WhatsApp groups have invite links; channels and Telegram groups don't here. */
+export function canInviteViaLink(room: Room): boolean {
+    return networkOf(room) === "whatsapp" && chatKind(room) === "group";
+}
+
+/** The WhatsApp community a group belongs to: the bridge's space room it names as its parent. */
+export function communityOf(client: MatrixClient, room: Room): Room | undefined {
+    for (const parent of room.currentState.getStateEvents(EventType.SpaceParent)) {
+        const space = client.getRoom(parent.getStateKey());
+        if (space?.isSpaceRoom() && networkOf(space) === "whatsapp") return space;
+    }
+    return undefined;
+}
+
+/** Whether one of our connected numbers is an admin of the group or community, which Reset link needs. */
+export function weAreAdmin(room: Room, inboxes: Inbox[]): boolean {
+    return inboxes.some(
+        (inbox) =>
+            inbox.connected &&
+            !!inbox.accountUserId &&
+            (room.getMember(inbox.accountUserId)?.powerLevel ?? 0) >= ADMIN_LEVEL,
+    );
+}
+
+export async function fetchInviteLink(client: MatrixClient, room: Room, reset: boolean): Promise<string> {
+    const { link } = await client.http.authedRequest<{ link: string }>(
+        Method.Post,
+        "/com.cirqle/invite_link",
+        undefined,
+        { room_id: room.roomId, reset },
+        { prefix: "/_matrix/client/unstable", localTimeoutMs: INVITE_LINK_TIMEOUT_MS },
+    );
+    return link;
+}
+
+export function openInviteLink(client: MatrixClient, room: Room, community: boolean, canReset: boolean): void {
+    Modal.createDialog(CirqleInviteLinkDialog, { client, room, community, canReset });
+}
+
+interface Props {
+    client: MatrixClient;
+    room: Room;
+    community: boolean;
+    canReset: boolean;
+    onFinished: () => void;
+}
+
+export function CirqleInviteLinkDialog({ client, room, community, canReset, onFinished }: Props): JSX.Element {
+    const [link, setLink] = useState<string>();
+    const [error, setError] = useState<string>();
+    const [copied, setCopied] = useState(false);
+    const name = stripNetworkSuffix(room.name);
+    const noun = community ? "community" : "group";
+
+    const load = useCallback(
+        async (reset: boolean): Promise<void> => {
+            setLink(undefined);
+            setError(undefined);
+            setCopied(false);
+            try {
+                setLink(await fetchInviteLink(client, room, reset));
+            } catch (e) {
+                logger.error("CIRQLE invite link failed", e);
+                setError(
+                    e instanceof MatrixError && e.data.error
+                        ? e.data.error
+                        : e instanceof Error
+                          ? e.message
+                          : String(e),
+                );
+            }
+        },
+        [client, room],
+    );
+
+    useEffect(() => {
+        void load(false);
+    }, [load]);
+
+    const reset = async (): Promise<void> => {
+        const { finished } = Modal.createDialog(QuestionDialog, {
+            title: "Reset link?",
+            description: `The current link to “${name}” will stop working for everyone who has it. This can't be undone.`,
+            button: "Reset link",
+            danger: true,
+        });
+        const [confirmed] = await finished;
+        if (confirmed) await load(true);
+    };
+
+    return (
+        <BaseDialog
+            className="cirqle_InviteLink"
+            title={`Invite to ${noun} via link`}
+            onFinished={onFinished}
+            fixedWidth={false}
+        >
+            <p className="cirqle_InviteLink_text">
+                Anyone with WhatsApp can follow this link to join “{name}”. Only share it with people you trust.
+            </p>
+            {error && <p className="cirqle_InviteLink_error">{error}</p>}
+            {!link && !error && <Spinner />}
+            {link && (
+                <>
+                    <a className="cirqle_InviteLink_link" href={link} target="_blank" rel="noreferrer noopener">
+                        {link}
+                    </a>
+                    <QRCode data={link} className="cirqle_InviteLink_qr" width={200} />
+                    <div className="cirqle_DeleteDialog_buttons">
+                        <button
+                            type="button"
+                            className="cirqle_DeleteDialog_button"
+                            onClick={() => void copyPlaintext(link).then(setCopied)}
+                        >
+                            {copied ? "Copied" : "Copy link"}
+                        </button>
+                        {typeof navigator.share === "function" && (
+                            <button
+                                type="button"
+                                className="cirqle_DeleteDialog_button"
+                                onClick={() => void navigator.share({ url: link }).catch(() => undefined)}
+                            >
+                                Share link
+                            </button>
+                        )}
+                        {canReset && (
+                            <button
+                                type="button"
+                                className="cirqle_DeleteDialog_button cirqle_InviteLink_reset"
+                                onClick={() => void reset()}
+                            >
+                                Reset link
+                            </button>
+                        )}
+                    </div>
+                </>
+            )}
+        </BaseDialog>
+    );
+}
