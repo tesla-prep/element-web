@@ -69,7 +69,7 @@ import { type RoomUploadViewModel, useRoomUploadViewModel } from "../../../viewm
 import { type MessageComposerUrlPreviewViewModel } from "../../../viewmodels/composer/MessageComposerUrlPreviewViewModel";
 import { linksIn } from "../../../utils/UrlUtils";
 import { type MessageComposerUrlPreviewSnapshot } from "@element-hq/web-shared-components";
-import { CIRQLE_DRAFT_SENT, CIRQLE_SAVE_DRAFTS } from "../../../cirqle/CirqleCaption";
+import { CIRQLE_DRAFT } from "../../../cirqle/CirqleCaption";
 
 // The prefix used when persisting editor drafts to localstorage.
 export const EDITOR_STATE_STORAGE_PREFIX = "mx_cider_state_";
@@ -180,7 +180,6 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
 
     public componentDidMount(): void {
         window.addEventListener("beforeunload", this.saveStoredEditorState);
-        window.addEventListener(CIRQLE_SAVE_DRAFTS, this.saveStoredEditorState); // CIRQLE: for a file's caption
         this.dispatcherRef = dis.register(this.onAction);
     }
 
@@ -516,7 +515,6 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
     public componentWillUnmount(): void {
         dis.unregister(this.dispatcherRef);
         window.removeEventListener("beforeunload", this.saveStoredEditorState);
-        window.removeEventListener(CIRQLE_SAVE_DRAFTS, this.saveStoredEditorState); // CIRQLE
         this.saveStoredEditorState();
     }
 
@@ -597,10 +595,13 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
                     this.editorRef.current?.insertPlaintext(payload.text);
                 }
                 break;
-            case CIRQLE_DRAFT_SENT: // CIRQLE: this draft went as a file's caption
+            case CIRQLE_DRAFT: // CIRQLE: a file's caption reads this draft, and empties it once sent
                 if (payload.key !== this.editorStateKey) break;
-                this.model.reset([]);
-                this.editorRef.current?.clearUndoHistory();
+                if (payload.clear) {
+                    this.model.reset([]);
+                    this.editorRef.current?.clearUndoHistory();
+                }
+                this.saveStoredEditorState();
                 break;
         }
     };

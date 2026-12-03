@@ -8,8 +8,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 // the text. The window that confirms a file has "Add a caption": Element's own
 // editor on a copy of the chat input's draft (the main timeline's or a
 // thread's, whichever the file comes from), so mentions stay pills. The draft
-// is the input's stored editor state, which open inputs write on request as
-// they do before the page unloads. The caption is the event's body beside the file name
+// is the input's stored editor state, which the open input stores on request
+// through Element's dispatcher. The caption is the event's body beside the file name
 // (Matrix media captions, MSC2530); the bridge sends it as the WhatsApp
 // caption. The input is not touched until the file is sent; then its draft is
 // cleared as after a sent message, unless it was changed meanwhile. A file that
@@ -43,11 +43,11 @@ import { isCirqleMessenger } from "./CirqleFeatures";
 import { roomFeatures } from "./CirqleDelivery";
 import { networkOf } from "./CirqleInboxes";
 
-/** A window event: open inputs store their drafts, as before the page unloads. */
-export const CIRQLE_SAVE_DRAFTS = "cirqle_save_drafts";
-
-/** Dispatched with the input's storage key when its draft went as a caption. */
-export const CIRQLE_DRAFT_SENT = "cirqle_draft_sent";
+/**
+ * Dispatched with an input's storage key: the open input with that key stores
+ * its draft, after emptying it when `clear` is set (its text went as a caption).
+ */
+export const CIRQLE_DRAFT = "cirqle_draft";
 
 /** The input's draft, as the window opened with it. */
 export interface CirqleCaptionDraft {
@@ -83,10 +83,11 @@ function msgtypeOf(file: File): string {
     return MsgType.File;
 }
 
-/** The input's parts as stored, after open inputs stored what they show. */
-function storedParts(key: string): string {
-    window.dispatchEvent(new Event(CIRQLE_SAVE_DRAFTS));
-    return JSON.stringify(JSON.parse(localStorage.getItem(key) ?? "{}").parts ?? []);
+/** The input's stored draft, once the open input with this key stored what it shows. */
+function storedDraft(key: string): { parts?: SerializedPart[]; replyEventId?: string } {
+    // No dispatch can start inside another; there the draft is read as last stored
+    if (!dis.isDispatching()) dis.dispatch({ action: CIRQLE_DRAFT, key }, true);
+    return JSON.parse(localStorage.getItem(key) ?? "{}");
 }
 
 /** The draft for the window's caption field, or undefined when this file gets none. */
@@ -101,7 +102,7 @@ export function cirqleCaptionDraft(
     if (caption !== undefined && caption < 1) return undefined;
     const threadId = relation?.rel_type === THREAD_RELATION_TYPE.name ? relation.event_id : undefined;
     const key = EDITOR_STATE_STORAGE_PREFIX + room.roomId + (threadId ? `_${threadId}` : "");
-    const parts = storedParts(key);
+    const parts = JSON.stringify(storedDraft(key).parts ?? []);
     const partCreator = new CommandPartCreator(room, room.client);
     const model = new EditorModel(
         JSON.parse(parts).map((part: SerializedPart) => partCreator.deserializePart(part)),
@@ -132,9 +133,12 @@ export function cirqleCaption(
             "m.mentions": message["m.mentions"],
         },
         sent: () => {
-            if (storedParts(draft.key) !== draft.parts) return;
-            localStorage.removeItem(draft.key);
-            dis.dispatch({ action: CIRQLE_DRAFT_SENT, key: draft.key }, true);
+            const { parts, ...rest } = storedDraft(draft.key);
+            if (JSON.stringify(parts ?? []) !== draft.parts) return;
+            // Only the text went: a reply chosen since then stays
+            if (rest.replyEventId) localStorage.setItem(draft.key, JSON.stringify({ ...rest, parts: [] }));
+            else localStorage.removeItem(draft.key);
+            dis.dispatch({ action: CIRQLE_DRAFT, key: draft.key, clear: true }, true);
         },
         failed: (description, retry) => {
             const { finished } = Modal.createDialog(QuestionDialog, {

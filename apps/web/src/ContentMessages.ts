@@ -614,8 +614,7 @@ export default class ContentMessages {
         if (replyToEvent) {
             addReplyToMessageContent(content, replyToEvent);
         }
-        // CIRQLE: a caption is the body, with the file's name beside it (cirqle/CirqleCaption.tsx)
-        if (caption) Object.assign(content, caption.content, { filename: fileName });
+        if (caption) Object.assign(content, caption.content, { filename: fileName }); // CIRQLE: MSC2530 caption
 
         if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
             decorateStartSendingTime(content);
@@ -712,11 +711,11 @@ export default class ContentMessages {
                         fileName: upload.fileName,
                     });
                 }
+                // CIRQLE: with a caption, Retry sends this file again with it (cirqle/CirqleCaption.tsx)
+                const retry = (): Promise<void> =>
+                    this.sendContentToRoom(file, roomId, relation, matrixClient, replyToEvent, undefined, caption);
                 if (caption) {
-                    // CIRQLE: Retry sends this file again with its caption (cirqle/CirqleCaption.tsx)
-                    caption.failed(desc, () =>
-                        this.sendContentToRoom(file, roomId, relation, matrixClient, replyToEvent, undefined, caption),
-                    );
+                    caption.failed(desc, retry);
                 } else {
                     Modal.createDialog(ErrorDialog, {
                         title: _t("upload_failed_title"),

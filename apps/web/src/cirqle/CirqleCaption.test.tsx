@@ -64,12 +64,13 @@ describe("CIRQLE captions", () => {
     const draft = (...parts: object[]): void => localStorage.setItem(STORED, JSON.stringify({ parts }));
 
     /** The chat as Element shows it: the input with its upload context, and a drop target. */
-    const chat = (relation?: IEventRelation): ReturnType<typeof render> =>
+    const chat = (relation?: IEventRelation, replyToEvent?: MatrixEvent): ReturnType<typeof render> =>
         render(
             <MatrixClientContext.Provider value={client}>
                 <ScopedRoomContextProvider
                     {...getRoomContext(room, {
                         timelineRenderingType: relation ? TimelineRenderingType.Thread : TimelineRenderingType.Room,
+                        replyToEvent,
                     })}
                 >
                     <RoomUploadContextProvider threadRelation={relation}>
@@ -79,6 +80,7 @@ describe("CIRQLE captions", () => {
                         <SendMessageComposer
                             room={room}
                             relation={relation}
+                            replyToEvent={replyToEvent}
                             toggleStickerPickerOpen={vi.fn()}
                             urlPreviewVm={urlPreviewVm}
                         />
@@ -284,6 +286,29 @@ describe("CIRQLE captions", () => {
         await act(async () => release());
         await waitFor(() => expect(sent()).toHaveLength(1));
         expect(localStorage.getItem(STORED)).toBeNull();
+    });
+
+    it("keeps a reply chosen while the file was going, clearing only the sent text", async () => {
+        let release!: () => void;
+        vi.mocked(client.uploadContent).mockImplementationOnce(
+            () => new Promise((resolve) => (release = () => resolve({ content_uri: "mxc://server/file" }))),
+        );
+        const first = chat();
+        paste(first, pdf());
+        await send();
+        await waitFor(() => expect(release).toBeDefined());
+        first.unmount();
+        const reply = new MatrixEvent({
+            type: "m.room.message",
+            event_id: "$reply",
+            room_id: ROOM,
+            sender: "@anna:server",
+        });
+        chat(undefined, reply).unmount();
+        expect(JSON.parse(localStorage.getItem(STORED)!).replyEventId).toBe("$reply");
+        await act(async () => release());
+        await waitFor(() => expect(sent()).toHaveLength(1));
+        expect(JSON.parse(localStorage.getItem(STORED)!)).toEqual({ parts: [], replyEventId: "$reply" });
     });
 
     it("keeps what was typed in the input while the file was going", async () => {
