@@ -944,6 +944,11 @@ slots by their data-testid.
     color: var(--cpd-color-text-secondary);
     font-size: 22px;
 }
+/* The file's preview fits a phone, as wide as its caption (Element's is 478px) */
+.mx_UploadConfirmDialog {
+    --MediaPreview-width: min(478px, 100%);
+}
+
 /* "Add a caption" under a file about to be sent (cirqle/CirqleCaption.tsx) */
 .cirqle_CaptionField {
     display: block;
