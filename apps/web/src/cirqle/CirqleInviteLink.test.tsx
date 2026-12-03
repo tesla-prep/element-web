@@ -8,11 +8,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "test-utils-rtl";
+import { act, fireEvent, render, screen, waitFor } from "test-utils-rtl";
 import { type MatrixClient, MatrixError, MatrixEvent, Method, Room } from "matrix-js-sdk/src/matrix";
 import { stubClient } from "test-utils";
 
 import Modal from "../Modal";
+import QuestionDialog from "../components/views/dialogs/QuestionDialog";
 import { canInviteViaLink, CirqleInviteLinkDialog, communityOf, fetchInviteLink } from "./CirqleInviteLink";
 
 describe("Invite to group via link", () => {
@@ -146,5 +147,61 @@ describe("Invite to group via link", () => {
             ).toBeTruthy(),
         );
         expect(screen.queryByRole("button", { name: "Copy link" })).toBeNull();
+    });
+    it.each([
+        ["confirming asks WhatsApp for a new link", true],
+        ["cancelling sends nothing", false],
+    ])("Reset link asks first: %s", async (_, confirmed) => {
+        const request = vi
+            .fn()
+            .mockResolvedValueOnce({ link: "https://chat.whatsapp.com/qaLink" })
+            .mockResolvedValueOnce({ link: "https://chat.whatsapp.com/qaNewLink" });
+        client.http.authedRequest = request;
+        vi.spyOn(Modal, "createDialog").mockImplementation(
+            () =>
+                ({ finished: Promise.resolve([confirmed]), close: vi.fn() }) as unknown as ReturnType<
+                    typeof Modal.createDialog
+                >,
+        );
+        render(
+            <CirqleInviteLinkDialog
+                client={client}
+                room={room("!g:server", "whatsapp", "1@g.us")}
+                community={false}
+                canReset
+                onFinished={vi.fn()}
+            />,
+        );
+        await act(async () => fireEvent.click(await screen.findByRole("button", { name: "Reset link" })));
+
+        expect(Modal.createDialog).toHaveBeenCalledWith(
+            QuestionDialog,
+            expect.objectContaining({ title: "Reset link?", button: "Reset link", danger: true }),
+        );
+        if (confirmed) {
+            expect(await screen.findByText("https://chat.whatsapp.com/qaNewLink")).toBeTruthy();
+            expect(request).toHaveBeenCalledTimes(2);
+            expect(request.mock.calls[1][3]).toEqual({ room_id: "!g:server", reset: true });
+        } else {
+            expect(screen.getByText("https://chat.whatsapp.com/qaLink")).toBeTruthy();
+            expect(request).toHaveBeenCalledTimes(1);
+            expect(request.mock.calls[0][3]).toEqual({ room_id: "!g:server", reset: false });
+        }
+    });
+
+    it("says the server needs an update while the homeserver does not know the route", async () => {
+        client.http.authedRequest = vi
+            .fn()
+            .mockRejectedValue(new MatrixError({ errcode: "M_UNRECOGNIZED", error: "Unrecognized request" }, 404));
+        render(
+            <CirqleInviteLinkDialog
+                client={client}
+                room={room("!g:server", "whatsapp", "1@g.us")}
+                community={false}
+                canReset={false}
+                onFinished={vi.fn()}
+            />,
+        );
+        expect(await screen.findByText("This isn't available yet: the server needs an update.")).toBeTruthy();
     });
 });

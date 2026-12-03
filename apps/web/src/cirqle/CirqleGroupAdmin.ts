@@ -84,8 +84,8 @@ export async function setGroupAdmin(
     }
 }
 
-/** The relay bot's refusal as it is; before the server knows the route, the homeserver says "unrecognized". */
-function reasonOf(e: unknown): string {
+/** The relay bot's or the network's refusal as it is; before the server knows the route, the homeserver says "unrecognized". */
+export function reasonOf(e: unknown): string {
     if (e instanceof MatrixError && (e.errcode === "M_UNRECOGNIZED" || e.httpStatus === 404)) {
         return "This isn't available yet: the server needs an update.";
     }
