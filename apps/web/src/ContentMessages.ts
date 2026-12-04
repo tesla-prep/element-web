@@ -60,6 +60,7 @@ import { doMaybeLocalRoomAction } from "./utils/local-room";
 import { blobIsAnimated } from "./utils/Image.ts";
 import { PosthogAnalytics } from "./PosthogAnalytics.ts";
 import { cacheUploadedMedia } from "./utils/UploadedMediaCache";
+import { type CirqleCaption, cirqleCaption, cirqleCaptionDraft } from "./cirqle/CirqleCaption";
 
 // scraped out of a macOS hidpi (5660ppm) screenshot png
 //                  5669 px (x-axis)      , 5669 px (y-axis)      , per metre
@@ -499,14 +500,21 @@ export default class ContentMessages {
             const file = okFiles[i];
             const loopPromiseBefore = promBefore;
 
+            let caption: CirqleCaption | undefined;
             if (!uploadAll) {
+                const draft = await cirqleCaptionDraft(matrixClient.getRoom(roomId), relation, file, i); // CIRQLE
                 const { finished } = Modal.createDialog(UploadConfirmDialog, {
                     file,
                     currentIndex: i,
                     totalFiles: okFiles.length,
+                    caption: draft,
                 });
                 const [shouldContinue, shouldUploadAll] = await finished;
-                if (!shouldContinue) break;
+                caption = cirqleCaption(draft, matrixClient, replyToEvent ?? undefined); // CIRQLE
+                if (!shouldContinue) {
+                    caption?.failed(); // CIRQLE: the window was closed, so the caption goes back to the input
+                    break;
+                }
                 if (shouldUploadAll) {
                     uploadAll = true;
                 }
@@ -523,6 +531,7 @@ export default class ContentMessages {
                         matrixClient,
                         replyToEvent ?? undefined,
                         loopPromiseBefore,
+                        caption,
                     ),
                 matrixClient,
             );
@@ -591,6 +600,7 @@ export default class ContentMessages {
         matrixClient: MatrixClient,
         replyToEvent: MatrixEvent | undefined,
         promBefore?: Promise<any>,
+        caption?: CirqleCaption,
     ): Promise<void> {
         const fileName = file.name || _t("common|attachment");
         const content: Omit<MediaEventContent, "info"> & { info: Partial<MediaEventInfo> } = {
@@ -607,6 +617,7 @@ export default class ContentMessages {
         if (replyToEvent) {
             addReplyToMessageContent(content, replyToEvent);
         }
+        if (caption) Object.assign(content, caption.content, { filename: fileName }); // CIRQLE: MSC2530 caption
 
         if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
             decorateStartSendingTime(content);
@@ -677,6 +688,7 @@ export default class ContentMessages {
             if (upload.cancelled) throw new UploadCanceledError();
             const threadId = relation?.rel_type === THREAD_RELATION_TYPE.name ? relation.event_id : null;
 
+            caption?.sent(); // CIRQLE: the event is made now, and Element's queue holds the caption
             const response = await matrixClient.sendMessage(roomId, threadId ?? null, content as MediaEventContent);
 
             if (SettingsStore.getValue("Performance.addSendMessageTimingMetadata")) {
@@ -686,6 +698,8 @@ export default class ContentMessages {
             dis.dispatch<UploadFinishedPayload>({ action: Action.UploadFinished, upload });
             dis.dispatch({ action: "message_sent" });
         } catch (error) {
+            // CIRQLE: no event was made, so the caption goes back to the input (cirqle/CirqleCaption.tsx)
+            if (error instanceof UploadFailedError || error instanceof UploadCanceledError) caption?.failed();
             // Unwrap UploadFailedError to get the underlying error
             const unwrappedError = error instanceof UploadFailedError && error.cause ? error.cause : error;
 

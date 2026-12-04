@@ -69,6 +69,7 @@ import { type RoomUploadViewModel, useRoomUploadViewModel } from "../../../viewm
 import { type MessageComposerUrlPreviewViewModel } from "../../../viewmodels/composer/MessageComposerUrlPreviewViewModel";
 import { linksIn } from "../../../utils/UrlUtils";
 import { type MessageComposerUrlPreviewSnapshot } from "@element-hq/web-shared-components";
+import { CIRQLE_DRAFT } from "../../../cirqle/CirqleCaption";
 
 // The prefix used when persisting editor drafts to localstorage.
 export const EDITOR_STATE_STORAGE_PREFIX = "mx_cider_state_";
@@ -593,6 +594,11 @@ export class SendMessageComposer extends React.Component<ISendMessageComposerPro
                 } else if (payload.text) {
                     this.editorRef.current?.insertPlaintext(payload.text);
                 }
+                break;
+            case CIRQLE_DRAFT: // CIRQLE: a file's caption reads this draft and sets its text
+                if (payload.key !== this.editorStateKey) break;
+                if (payload.parts) this.model.reset(payload.parts);
+                this.saveStoredEditorState();
                 break;
         }
     };

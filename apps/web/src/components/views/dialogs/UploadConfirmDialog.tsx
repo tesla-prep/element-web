@@ -21,6 +21,7 @@ import {
     useCreateAutoDisposedViewModel,
 } from "@element-hq/web-shared-components";
 import { MediaPreviewGroupViewModel } from "../../../viewmodels/message-body/MediaPreviewGroupViewModel";
+import { type CirqleCaptionDraft, CirqleCaptionField } from "../../../cirqle/CirqleCaption";
 
 interface IProps {
     file: File;
@@ -28,6 +29,8 @@ interface IProps {
     currentIndex?: number;
     /** Defaults to 1. */
     totalFiles?: number;
+    /** CIRQLE: the input's draft for "Add a caption"; undefined for no caption field. */
+    caption?: CirqleCaptionDraft;
     onFinished: (uploadConfirmed: boolean, uploadAll?: boolean) => void;
 }
 
@@ -101,6 +104,7 @@ export default function UploadConfirmDialog({
     file,
     currentIndex = 0,
     totalFiles = 1,
+    caption,
     onFinished,
 }: IProps): JSX.Element {
     const vm = useCreateAutoDisposedViewModel(() => new UploadPreviewViewModel(file));
@@ -150,13 +154,14 @@ export default function UploadConfirmDialog({
                         <MediaPreviewGroupPreview vm={vm} />
                     </div>
                 </div>
+                {caption && <CirqleCaptionField draft={caption} onSend={onUploadClick} />}
             </div>
 
             <DialogButtons
-                primaryButton={_t("action|upload")}
+                primaryButton={caption ? "Send" : _t("action|upload")}
                 hasCancel={false}
                 onPrimaryButtonClick={onUploadClick}
-                focus={true}
+                focus={!caption}
             >
                 {uploadAllButton}
             </DialogButtons>

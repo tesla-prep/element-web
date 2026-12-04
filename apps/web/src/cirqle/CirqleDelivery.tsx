@@ -41,6 +41,8 @@ export interface RoomFeatures {
     reaction?: number;
     allowed_reactions?: string[];
     custom_emoji_reactions?: boolean;
+    /** Per msgtype ("m.image", "m.file"…): whether a caption goes with the file. */
+    file?: Record<string, { caption?: number } | undefined>;
 }
 
 export function roomFeatures(room: Room): RoomFeatures | undefined {

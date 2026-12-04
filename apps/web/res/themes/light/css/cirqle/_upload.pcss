@@ -1,0 +1,34 @@
+/*
+Copyright 2026 CIRQLE.
+
+SPDX-License-Identifier: AGPL-3.0-only
+*/
+
+/* The window that confirms a file (cirqle/CirqleCaption.tsx) */
+
+/* With a caption field the preview fits a phone: no wider than the window */
+.mx_UploadConfirmDialog:has(.cirqle_CaptionField) .mx_UploadConfirmDialog_previewInner,
+.mx_UploadConfirmDialog:has(.cirqle_CaptionField) .mx_UploadConfirmDialog_previewInner > * {
+    max-width: 100%;
+}
+
+/* "Add a caption" under the file: the input's editor in a rounded field */
+.cirqle_CaptionField {
+    margin-top: var(--cpd-space-4x);
+    padding: 10px 16px;
+    border: 1px solid var(--cpd-color-border-interactive-secondary);
+    border-radius: 22px;
+    background: var(--cpd-color-bg-subtle-secondary);
+    color: var(--cpd-color-text-primary);
+    font-size: 15px;
+    line-height: 20px;
+}
+
+.cirqle_CaptionField:focus-within {
+    border-color: var(--cpd-color-border-focused);
+}
+
+.cirqle_CaptionField .mx_BasicMessageComposer_input {
+    max-height: 140px;
+    overflow-y: auto;
+}
