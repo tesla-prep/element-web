@@ -113,6 +113,13 @@ export const AddMemberIcon = (p: IconProps): JSX.Element => (
     </Stroke>
 );
 
+export const LinkIcon = (p: IconProps): JSX.Element => (
+    <Stroke size={20} {...p}>
+        <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7" />
+        <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" />
+    </Stroke>
+);
+
 export const StarIcon = (p: IconProps): JSX.Element => (
     <Stroke size={20} {...p}>
         <path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z" />

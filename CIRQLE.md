@@ -214,6 +214,18 @@ the group, for everyone at CIRQLE, after a confirmation: the relay bot's
 `POST /_matrix/client/unstable/com.cirqle/leave_group` (`cirqle/CirqleLeaveGroup.ts`).
 It needs that endpoint deployed (cirqle-agents#174) before this client.
 
+## Invite links
+
+Group info of a WhatsApp group has Invite to group via link, and a community's group
+(one that names a WhatsApp community space as its `m.space.parent`) also Invite to
+community via link (`cirqle/CirqleInviteLink.tsx`, VLA-1722). The dialog shows the
+link, Copy link, Share link (where the browser can share), its QR code and, where
+one of our connected numbers is an admin, Reset link after a confirmation. The link
+comes from the relay bot's `POST /_matrix/client/unstable/com.cirqle/invite_link`
+`{room_id, reset}` → `{link}`, which asks WhatsApp through one of our numbers in
+the group; its refusals are shown as they are. It needs that endpoint deployed
+before this client.
+
 ## Group admins and members
 
 Group info marks WhatsApp's admins "Group admin" (power level 50, the creator 75).

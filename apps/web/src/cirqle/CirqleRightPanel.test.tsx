@@ -26,6 +26,7 @@ import { CirqleContactInfo } from "./CirqleContactInfo";
 import { CirqleGroupInfo } from "./CirqleGroupInfo";
 import { CirqleMemberCard } from "./CirqleMemberCard";
 import { type Inbox } from "./CirqleInboxes";
+import { openInviteLink } from "./CirqleInviteLink";
 
 const SERVER = "matrix.cirqlecirqle.com";
 const ME = `@vchizhov:${SERVER}`;
@@ -41,6 +42,7 @@ const STAFF_ROOM = `!staff:${SERVER}`;
 const mocked = vi.hoisted(() => ({
     notifications: "all_messages" as string,
     setNotifications: (_state: string): void => {},
+    accountUserId: undefined as string | undefined,
 }));
 
 vi.mock("./useCirqleChats", () => ({
@@ -55,8 +57,14 @@ vi.mock("./useCirqleChats", () => ({
             ownUsers: new Set(),
             connected: true,
             contactPhones: new Map(),
+            accountUserId: mocked.accountUserId,
         },
     ],
+}));
+
+vi.mock("./CirqleInviteLink", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./CirqleInviteLink")>()),
+    openInviteLink: vi.fn(),
 }));
 
 vi.mock("../hooks/useRoomNotificationState", () => ({
@@ -114,6 +122,7 @@ describe("CIRQLE right panel", () => {
         staffRoom = new Room(STAFF_ROOM, client, ME);
         mocked.notifications = RoomNotifState.AllMessages;
         mocked.setNotifications = vi.fn();
+        mocked.accountUserId = undefined;
         vi.mocked(tagRoom).mockClear();
     });
 
@@ -237,7 +246,7 @@ describe("CIRQLE right panel", () => {
     });
 
     describe("Group info", () => {
-        it("has favourite, mute, media, Add member and Leave group", () => {
+        it("has favourite, mute, media, Add member, Invite to group via link and Leave group", () => {
             panel(<CirqleGroupInfo room={group} />);
             expect(buttons()).toEqual([
                 "Close group info",
@@ -245,8 +254,76 @@ describe("CIRQLE right panel", () => {
                 "Mute notifications",
                 "Media, links and docs",
                 "Add member",
+                "Invite to group via link",
                 "Leave group…",
             ]);
+        });
+
+        describe("in a community's group", () => {
+            const ACCOUNT = `@account_whatsapp_wa-efa4b19c:${SERVER}`;
+            const COMMUNITY = `!community:${SERVER}`;
+            let community: Room;
+            const ourLevel = (room: Room, level: number): void =>
+                room.currentState.setStateEvents([
+                    mkEvent({
+                        type: EventType.RoomMember,
+                        room: room.roomId,
+                        user: ACCOUNT,
+                        skey: ACCOUNT,
+                        content: { membership: KnownMembership.Join },
+                        event: true,
+                    }),
+                    mkEvent({
+                        type: EventType.RoomPowerLevels,
+                        room: room.roomId,
+                        user: WA_BOT,
+                        skey: "",
+                        content: { users: { [ACCOUNT]: level } },
+                        event: true,
+                    }),
+                ]);
+
+            beforeEach(() => {
+                community = bridged(client, COMMUNITY, "CIRQLE | Frisco", "whatsapp", {
+                    channel: { id: "120363425399200000@g.us" },
+                });
+                community.currentState.setStateEvents([
+                    mkEvent({
+                        type: EventType.RoomCreate,
+                        room: COMMUNITY,
+                        user: WA_BOT,
+                        skey: "",
+                        content: { type: "m.space" },
+                        event: true,
+                    }),
+                ]);
+                group.currentState.setStateEvents([
+                    mkEvent({
+                        type: EventType.SpaceParent,
+                        room: GROUP,
+                        user: WA_BOT,
+                        skey: COMMUNITY,
+                        content: { canonical: true, via: [SERVER] },
+                        event: true,
+                    }),
+                ]);
+                vi.mocked(client.getRoom).mockImplementation((id) => (id === COMMUNITY ? community : null));
+                mocked.accountUserId = ACCOUNT;
+                vi.mocked(openInviteLink).mockClear();
+            });
+
+            it.each([
+                ["an admin of the group only", 100, 0],
+                ["an admin of the community only", 0, 100],
+            ])("offers Reset link where our number is %s", (_, inGroup, inCommunity) => {
+                ourLevel(group, inGroup);
+                ourLevel(community, inCommunity);
+                panel(<CirqleGroupInfo room={group} />);
+                fireEvent.click(screen.getByRole("button", { name: "Invite to group via link" }));
+                fireEvent.click(screen.getByRole("button", { name: "Invite to community via link" }));
+                expect(openInviteLink).toHaveBeenNthCalledWith(1, client, group, false, inGroup > 0);
+                expect(openInviteLink).toHaveBeenNthCalledWith(2, client, community, true, inCommunity > 0);
+            });
         });
 
         it("has no Add member or Leave channel in a channel", () => {

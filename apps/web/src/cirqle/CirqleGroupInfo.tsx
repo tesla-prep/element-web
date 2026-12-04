@@ -17,6 +17,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 // members, so it has no Add member.
 // Leave group… takes the number itself out of a WhatsApp group (decision 5,
 // option B, CirqleLeaveGroup); a channel or a Telegram group has no Leave.
+// A WhatsApp group has Invite to group via link, and a community's group also
+// Invite to community via link (CirqleInviteLink).
 
 import React, { type JSX, useContext } from "react";
 import { KnownMembership, type Room, type RoomMember } from "matrix-js-sdk/src/matrix";
@@ -34,7 +36,7 @@ import QuestionDialog from "../components/views/dialogs/QuestionDialog";
 import ErrorDialog from "../components/views/dialogs/ErrorDialog";
 import RoomAvatar from "../components/views/avatars/RoomAvatar";
 import MemberAvatar from "../components/views/avatars/MemberAvatar";
-import { AddMemberIcon, ChevronDownIcon, CloseIcon, LeaveIcon } from "./CirqleIcons";
+import { AddMemberIcon, ChevronDownIcon, CloseIcon, LeaveIcon, LinkIcon } from "./CirqleIcons";
 import {
     chatKind,
     ghostPhone,
@@ -49,6 +51,7 @@ import { ACCOUNT } from "./CirqleMemberCard";
 import { useCirqleInboxes } from "./useCirqleChats";
 import { canLeaveCirqleGroup, leaveCirqleGroup } from "./CirqleLeaveGroup";
 import { canChangeGroupAdmin, isGroupAdmin, ourAdminNumber, setGroupAdmin } from "./CirqleGroupAdmin";
+import { canInviteViaLink, communityOf, openInviteLink, weAreAdmin } from "./CirqleInviteLink";
 
 const GHOST = /^@(whatsapp|telegram)_([^:]+):/;
 
@@ -130,6 +133,8 @@ export function CirqleGroupInfo({ room }: { room: Room }): JSX.Element {
         room.currentState.hasSufficientPowerLevelFor("kick", me.powerLevel) &&
         me.powerLevel > m.powerLevel;
 
+    const community = canInviteViaLink(room) ? communityOf(client, room) : undefined;
+
     const noun = kind === "channel" ? "channel" : "group";
     const sub = [
         `${network === "telegram" ? "Telegram" : "WhatsApp"} ${noun}`,
@@ -177,6 +182,18 @@ export function CirqleGroupInfo({ room }: { room: Room }): JSX.Element {
                         <span className="cirqle_GroupInfo_addLabel">Add member</span>
                     </button>
                 )}
+                {canInviteViaLink(room) && (
+                    <InviteLinkRow
+                        label="Invite to group via link"
+                        onClick={() => openInviteLink(client, room, false, !!adminNumber)}
+                    />
+                )}
+                {community && (
+                    <InviteLinkRow
+                        label="Invite to community via link"
+                        onClick={() => openInviteLink(client, community, true, weAreAdmin(community, inboxes))}
+                    />
+                )}
                 {people.map((m) => (
                     <MemberRow
                         key={m.userId}
@@ -203,6 +220,17 @@ export function CirqleGroupInfo({ room }: { room: Room }): JSX.Element {
                 </div>
             )}
         </aside>
+    );
+}
+
+function InviteLinkRow({ label, onClick }: { label: string; onClick: () => void }): JSX.Element {
+    return (
+        <button type="button" className="cirqle_GroupInfo_row cirqle_GroupInfo_add" onClick={onClick}>
+            <span className="cirqle_NewChat_actionIcon cirqle_GroupInfo_addIcon">
+                <LinkIcon />
+            </span>
+            <span className="cirqle_GroupInfo_addLabel">{label}</span>
+        </button>
     );
 }
 

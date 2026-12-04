@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 // Telegram group (the bridge's create_group), so no empty room is left behind.
 
 import React, { type JSX, useEffect, useMemo, useRef, useState } from "react";
-import { MatrixError, Preset, type Room, Visibility } from "matrix-js-sdk/src/matrix";
+import { Preset, type Room, Visibility } from "matrix-js-sdk/src/matrix";
 import { logger } from "matrix-js-sdk/src/logger";
 
 import { useMatrixClientContext } from "../contexts/MatrixClientContext";
@@ -26,6 +26,7 @@ import Modal from "../Modal";
 import ErrorDialog from "../components/views/dialogs/ErrorDialog";
 import BaseAvatar from "../components/views/avatars/BaseAvatar";
 import RoomListStoreV3 from "../stores/room-list-v3/RoomListStoreV3";
+import { reasonOf } from "./CirqleGroupAdmin";
 import { ArrowRightIcon, BackIcon, CheckIcon, CloseIcon, SearchIcon } from "./CirqleIcons";
 import { chatKind, type Inbox, type Network, privateChatContact, stripNetworkSuffix } from "./CirqleInboxes";
 import { CirqleWriteFrom, splitLabel } from "./CirqleNewChat";
@@ -53,12 +54,6 @@ export function newChatUserOf(room: Room, inbox: Inbox): string | undefined {
     if (!ghost || ghost[1] !== inbox.network || !inbox.accountName) return undefined;
     const contact = inbox.network === "whatsapp" && /^\d{7,15}$/.test(ghost[2]) ? `=${ghost[2]}` : ghost[2];
     return `@newchat_${inbox.network}_${inbox.accountName}_${contact}:${ghost[3]}`;
-}
-
-/** What the relay bot or the network said, for the error dialog. */
-function reasonOf(e: unknown): string {
-    if (e instanceof MatrixError && e.data.error) return e.data.error;
-    return e instanceof Error ? e.message : String(e);
 }
 
 export function CirqleNewGroup(): JSX.Element {
