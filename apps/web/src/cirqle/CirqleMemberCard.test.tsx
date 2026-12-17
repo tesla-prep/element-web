@@ -10,17 +10,19 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventType, type MatrixClient, Room, RoomMember, User } from "matrix-js-sdk/src/matrix";
 import { KnownMembership } from "matrix-js-sdk/src/types";
-import { fireEvent, render, screen } from "test-utils-rtl";
+import { act, fireEvent, render, screen } from "test-utils-rtl";
 import { mkEvent, stubClient } from "test-utils";
 
 import MatrixClientContext from "../contexts/MatrixClientContext";
 import dis from "../dispatcher/dispatcher";
 import { Action } from "../dispatcher/actions";
 import DMRoomMap from "../utils/DMRoomMap";
+import * as directMessages from "../utils/direct-messages";
 import RightPanelStore from "../stores/right-panel/RightPanelStore";
 import { RightPanelPhases } from "../stores/right-panel/RightPanelStorePhases";
 import { CirqleMemberCard, customerChat, describeMember } from "./CirqleMemberCard";
 import { type Inbox } from "./CirqleInboxes";
+import { useCirqleInboxes } from "./useCirqleChats";
 
 const SERVER = "matrix.cirqlecirqle.com";
 const ME = `@vchizhov:${SERVER}`;
@@ -61,7 +63,7 @@ const OTHER: Inbox = {
 };
 const INBOXES = [SLAVA_TEST, OTHER];
 
-vi.mock("./useCirqleChats", () => ({ useCirqleInboxes: (): Inbox[] => INBOXES }));
+vi.mock("./useCirqleChats", () => ({ useCirqleInboxes: vi.fn((): Inbox[] => INBOXES) }));
 
 function chat(client: MatrixClient, roomId: string, content: object): Room {
     const room = new Room(roomId, client, ME);
@@ -104,6 +106,8 @@ describe("CirqleMemberCard", () => {
         client = stubClient();
         vi.mocked(client.getUserId).mockReturnValue(ME);
         vi.mocked(client.getSafeUserId).mockReturnValue(ME);
+        vi.mocked(client.getDomain).mockReturnValue(SERVER);
+        vi.mocked(useCirqleInboxes).mockReturnValue(INBOXES);
         DMRoomMap.makeShared(client);
         rooms = [
             chat(client, GROUP, { channel: { id: "120363425399214516@g.us" } }),
@@ -154,6 +158,41 @@ describe("CirqleMemberCard", () => {
         expect(buttons()).toEqual(["Close contact info", "Message"]);
         fireEvent.click(screen.getByRole("button", { name: "Message" }));
         expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ action: Action.ViewRoom, room_id: DM }));
+    });
+
+    it("starts a local WhatsApp chat for a group member without a private chat or a known phone number", async () => {
+        const start = vi.spyOn(directMessages, "startDmOnFirstMessage").mockResolvedValue(null);
+        vi.mocked(useCirqleInboxes).mockReturnValue([SLAVA_TEST]);
+        card(member(GROUP, LID_CUSTOMER, "Tanya (WA)"), room(GROUP));
+        expect(buttons()).toEqual(["Close contact info", "Message"]);
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Message" })));
+        expect(start).toHaveBeenCalledWith(client, [
+            expect.objectContaining({
+                userId: `@newchat_whatsapp_wa-efa4b19c_lid-50002177056782:${SERVER}`,
+                name: "Tanya",
+            }),
+        ]);
+    });
+
+    it("requires an explicit choice when the user can write from more than one connected WhatsApp number", async () => {
+        const start = vi.spyOn(directMessages, "startDmOnFirstMessage").mockResolvedValue(null);
+        vi.mocked(useCirqleInboxes).mockReturnValue([
+            ...INBOXES,
+            { ...OTHER, spaceId: "!offline:server", label: "Offline", connected: false, childIds: new Set([GROUP]) },
+            { ...OTHER, spaceId: "!telegram:server", label: "Telegram", network: "telegram" },
+        ]);
+        card(member(GROUP, `@whatsapp_15550103000:${SERVER}`, "New contact"), room(GROUP));
+        const message = screen.getByRole("button", { name: "Message" });
+        expect(message).toBeDisabled();
+        expect(start).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: /Write from/ }));
+        expect(screen.getAllByRole("option")).toHaveLength(2);
+        fireEvent.click(screen.getByRole("option", { name: /Main #1/ }));
+        expect(message).toBeEnabled();
+        await act(async () => fireEvent.click(message));
+        expect(start).toHaveBeenCalledWith(client, [
+            expect.objectContaining({ userId: `@newchat_whatsapp_wa-01d17870_=15550103000:${SERVER}` }),
+        ]);
     });
 
     it("has no Message in the customer's own private chat", () => {

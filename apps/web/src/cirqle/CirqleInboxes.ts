@@ -194,6 +194,14 @@ export function privateChatContact(room: Room): string | undefined {
     return ghost ? `@${network}_${ghost}:${server}` : undefined;
 }
 
+/** The relay bot's user for a bridged contact on the chosen inbox. */
+export function newChatUserFor(userId: string | undefined, inbox: Inbox): string | undefined {
+    const ghost = userId?.match(/^@(whatsapp|telegram)_([a-z0-9-]+):(.+)$/);
+    if (!ghost || ghost[1] !== inbox.network || !inbox.accountName) return undefined;
+    const contact = inbox.network === "whatsapp" && /^\d{7,15}$/.test(ghost[2]) ? `=${ghost[2]}` : ghost[2];
+    return `@newchat_${inbox.network}_${inbox.accountName}_${contact}:${ghost[3]}`;
+}
+
 const ACCOUNT_USER = /^@account_(?:whatsapp|telegram)_([^:]+):/;
 
 /** Every bridged group a number's account is in is that number's, listed under its community or not. */

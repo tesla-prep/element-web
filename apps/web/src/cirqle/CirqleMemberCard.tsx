@@ -10,12 +10,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 // "Remove recent messages", which deletes someone's messages for everyone: none
 // of that is WhatsApp's or safe for staff, so the card only says who this is.
 //
-// Its one button, Message, opens the customer's own private chat with the number
-// this chat is on. When there is none the button is not shown: a new chat starts
-// from New chat, where the number to write from is picked explicitly.
+// Message opens the customer's existing private chat, or starts one from a
+// connected WhatsApp number for a group contact.
 
-import React, { type JSX } from "react";
+import React, { type JSX, useState } from "react";
 import { KnownMembership, type MatrixClient, type Room, RoomMember, type User } from "matrix-js-sdk/src/matrix";
+import { logger } from "matrix-js-sdk/src/logger";
 
 import { useMatrixClientContext } from "../contexts/MatrixClientContext";
 import dis from "../dispatcher/dispatcher";
@@ -23,8 +23,20 @@ import { Action } from "../dispatcher/actions";
 import { type ViewRoomPayload } from "../dispatcher/payloads/ViewRoomPayload";
 import MemberAvatar from "../components/views/avatars/MemberAvatar";
 import RightPanelStore from "../stores/right-panel/RightPanelStore";
+import { DirectoryMember, startDmOnFirstMessage } from "../utils/direct-messages";
 import { BackIcon, CloseIcon } from "./CirqleIcons";
-import { ghostPhone, type Inbox, inboxesOf, memberName, privateChatContact, stripNetworkSuffix } from "./CirqleInboxes";
+import {
+    chatKind,
+    ghostPhone,
+    type Inbox,
+    inboxesOf,
+    memberName,
+    networkOf,
+    newChatUserFor,
+    privateChatContact,
+    stripNetworkSuffix,
+} from "./CirqleInboxes";
+import { CirqleWriteFrom } from "./CirqleNewChat";
 import { useCirqleInboxes } from "./useCirqleChats";
 
 const GHOST = /^@(whatsapp|telegram)_/;
@@ -85,13 +97,48 @@ export function CirqleMemberCard({
 }): JSX.Element {
     const client = useMatrixClientContext();
     const inboxes = useCirqleInboxes();
+    const [fromId, setFromId] = useState<string>();
+    const [starting, setStarting] = useState(false);
     const roomMember = member instanceof RoomMember ? member : (room?.getMember(member.userId) ?? null);
     const displayName = roomMember ? memberName(roomMember) : ((member as User).displayName ?? member.userId);
     const info = describeMember(member.userId, displayName, inboxes, client.getSafeUserId());
     const chat = info.kind === "customer" ? customerChat(member.userId, client, inboxes, room) : undefined;
+    const fromChoices =
+        !chat &&
+        info.kind === "customer" &&
+        member.userId.startsWith("@whatsapp_") &&
+        member.userId.endsWith(`:${client.getDomain()}`) &&
+        room &&
+        networkOf(room) === "whatsapp" &&
+        chatKind(room) === "group"
+            ? inboxes.filter((inbox) => inbox.connected && newChatUserFor(member.userId, inbox))
+            : [];
+    const from = fromChoices.length === 1 ? fromChoices[0] : fromChoices.find((inbox) => inbox.spaceId === fromId);
+    const target = from && newChatUserFor(member.userId, from);
     // Opened from Group info: back to the member list, as WhatsApp does, not out of the panel
     const rightPanel = RightPanelStore.instance;
     const back = !!room && rightPanel.previousCard.phase !== null;
+
+    const message = async (): Promise<void> => {
+        if (chat) {
+            dis.dispatch<ViewRoomPayload>({ action: Action.ViewRoom, room_id: chat.roomId, metricsTrigger: undefined });
+        } else if (target && !starting) {
+            setStarting(true);
+            try {
+                await startDmOnFirstMessage(client, [
+                    new DirectoryMember({
+                        user_id: target,
+                        display_name: info.name,
+                        avatar_url: roomMember?.getMxcAvatarUrl() ?? undefined,
+                    }),
+                ]);
+            } catch (e) {
+                logger.error("CIRQLE new chat failed", e);
+            } finally {
+                setStarting(false);
+            }
+        }
+    };
 
     return (
         <aside className="cirqle_GroupInfo" aria-labelledby="cirqle_MemberCard_title">
@@ -124,17 +171,21 @@ export function CirqleMemberCard({
                     {info.name}
                 </h2>
                 {info.sub && <span className="cirqle_GroupInfo_sub">{info.sub}</span>}
-                {chat && (
+                {fromChoices.length > 1 && (
+                    <CirqleWriteFrom
+                        label="Write from"
+                        inboxes={fromChoices}
+                        from={from}
+                        disabled={starting}
+                        onPick={setFromId}
+                    />
+                )}
+                {(chat || fromChoices.length > 0) && (
                     <button
                         type="button"
                         className="cirqle_GroupInfo_message"
-                        onClick={() =>
-                            dis.dispatch<ViewRoomPayload>({
-                                action: Action.ViewRoom,
-                                room_id: chat.roomId,
-                                metricsTrigger: undefined,
-                            })
-                        }
+                        disabled={starting || (!chat && !target)}
+                        onClick={() => void message()}
                     >
                         Message
                     </button>
