@@ -28,7 +28,14 @@ import BaseAvatar from "../components/views/avatars/BaseAvatar";
 import RoomListStoreV3 from "../stores/room-list-v3/RoomListStoreV3";
 import { reasonOf } from "./CirqleGroupAdmin";
 import { ArrowRightIcon, BackIcon, CheckIcon, CloseIcon, SearchIcon } from "./CirqleIcons";
-import { chatKind, type Inbox, type Network, privateChatContact, stripNetworkSuffix } from "./CirqleInboxes";
+import {
+    chatKind,
+    type Inbox,
+    type Network,
+    newChatUserFor,
+    privateChatContact,
+    stripNetworkSuffix,
+} from "./CirqleInboxes";
 import { CirqleWriteFrom, splitLabel } from "./CirqleNewChat";
 import { contactSub } from "./CirqleNewChatSections";
 import { CirqleUiStore } from "./CirqleUiStore";
@@ -50,10 +57,7 @@ interface Member {
  * is `…_lid-1957…`, `@telegram_4830…` is `@newchat_telegram_<account>_4830…`.
  */
 export function newChatUserOf(room: Room, inbox: Inbox): string | undefined {
-    const ghost = privateChatContact(room)?.match(/^@(whatsapp|telegram)_([a-z0-9-]+):(.+)$/);
-    if (!ghost || ghost[1] !== inbox.network || !inbox.accountName) return undefined;
-    const contact = inbox.network === "whatsapp" && /^\d{7,15}$/.test(ghost[2]) ? `=${ghost[2]}` : ghost[2];
-    return `@newchat_${inbox.network}_${inbox.accountName}_${contact}:${ghost[3]}`;
+    return newChatUserFor(privateChatContact(room), inbox);
 }
 
 export function CirqleNewGroup(): JSX.Element {

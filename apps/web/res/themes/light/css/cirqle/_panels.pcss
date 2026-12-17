@@ -510,8 +510,13 @@ Contact info and the member card share Group info's look.
     cursor: pointer;
 }
 
-.cirqle_GroupInfo_message:hover {
+.cirqle_GroupInfo_message:enabled:hover {
     background: var(--cirqle-green-hover);
+}
+
+.cirqle_GroupInfo_message:disabled {
+    opacity: 0.6;
+    cursor: default;
 }
 
 .cirqle_GroupInfo_action {
