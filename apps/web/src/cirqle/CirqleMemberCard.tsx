@@ -84,20 +84,16 @@ export function customerChat(userId: string, client: MatrixClient, inboxes: Inbo
     return undefined;
 }
 
-function useGroupContactChat(
-    client: MatrixClient,
-    inboxes: Inbox[],
-    room: Room | undefined,
-    { userId, kind, name, avatarUrl }: MemberCardInfo & { userId: string; avatarUrl?: string },
-): {
-    fromChoices: Inbox[];
-    from: Inbox | undefined;
-    pick: (spaceId: string) => void;
-    busy: boolean;
-    showMessage: boolean;
-    messageDisabled: boolean;
-    message: () => void;
-} {
+function MemberCardMessage({
+    contact: { userId, kind, name, avatarUrl },
+    inboxes,
+    room,
+}: {
+    contact: MemberCardInfo & { userId: string; avatarUrl?: string };
+    inboxes: Inbox[];
+    room?: Room;
+}): JSX.Element | null {
+    const client = useMatrixClientContext();
     const [fromId, pick] = useState<string>();
     const { busy, start } = useStartChat(client);
     const chat = kind === "customer" ? customerChat(userId, client, inboxes, room) : undefined;
@@ -120,15 +116,22 @@ function useGroupContactChat(
             void start({ userId: target, name, avatarUrl });
         }
     };
-    return {
-        fromChoices,
-        from,
-        pick,
-        busy,
-        showMessage: !!chat || fromChoices.length > 0,
-        messageDisabled: busy || (!chat && !target),
-        message,
-    };
+    if (!chat && fromChoices.length === 0) return null;
+    return (
+        <>
+            {fromChoices.length > 1 && (
+                <CirqleWriteFrom label="Write from" inboxes={fromChoices} from={from} disabled={busy} onPick={pick} />
+            )}
+            <button
+                type="button"
+                className="cirqle_GroupInfo_message"
+                disabled={busy || (!chat && !target)}
+                onClick={message}
+            >
+                Message
+            </button>
+        </>
+    );
 }
 
 export function CirqleMemberCard({
@@ -145,16 +148,7 @@ export function CirqleMemberCard({
     const roomMember = member instanceof RoomMember ? member : (room?.getMember(member.userId) ?? null);
     const displayName = roomMember ? memberName(roomMember) : ((member as User).displayName ?? member.userId);
     const info = describeMember(member.userId, displayName, inboxes, client.getSafeUserId());
-    const { fromChoices, from, pick, busy, showMessage, messageDisabled, message } = useGroupContactChat(
-        client,
-        inboxes,
-        room,
-        {
-            ...info,
-            userId: member.userId,
-            avatarUrl: roomMember?.getMxcAvatarUrl() ?? undefined,
-        },
-    );
+    const contact = { ...info, userId: member.userId, avatarUrl: roomMember?.getMxcAvatarUrl() ?? undefined };
     // Opened from Group info: back to the member list, as WhatsApp does, not out of the panel
     const rightPanel = RightPanelStore.instance;
     const back = !!room && rightPanel.previousCard.phase !== null;
@@ -190,25 +184,7 @@ export function CirqleMemberCard({
                     {info.name}
                 </h2>
                 {info.sub && <span className="cirqle_GroupInfo_sub">{info.sub}</span>}
-                {fromChoices.length > 1 && (
-                    <CirqleWriteFrom
-                        label="Write from"
-                        inboxes={fromChoices}
-                        from={from}
-                        disabled={busy}
-                        onPick={pick}
-                    />
-                )}
-                {showMessage && (
-                    <button
-                        type="button"
-                        className="cirqle_GroupInfo_message"
-                        disabled={messageDisabled}
-                        onClick={message}
-                    >
-                        Message
-                    </button>
-                )}
+                <MemberCardMessage contact={contact} inboxes={inboxes} room={room} />
             </div>
         </aside>
     );
