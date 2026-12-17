@@ -15,7 +15,6 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 import React, { type JSX, useState } from "react";
 import { KnownMembership, type MatrixClient, type Room, RoomMember, type User } from "matrix-js-sdk/src/matrix";
-import { logger } from "matrix-js-sdk/src/logger";
 
 import { useMatrixClientContext } from "../contexts/MatrixClientContext";
 import dis from "../dispatcher/dispatcher";
@@ -23,7 +22,6 @@ import { Action } from "../dispatcher/actions";
 import { type ViewRoomPayload } from "../dispatcher/payloads/ViewRoomPayload";
 import MemberAvatar from "../components/views/avatars/MemberAvatar";
 import RightPanelStore from "../stores/right-panel/RightPanelStore";
-import { DirectoryMember, startDmOnFirstMessage } from "../utils/direct-messages";
 import { BackIcon, CloseIcon } from "./CirqleIcons";
 import {
     chatKind,
@@ -36,7 +34,7 @@ import {
     privateChatContact,
     stripNetworkSuffix,
 } from "./CirqleInboxes";
-import { CirqleWriteFrom } from "./CirqleNewChat";
+import { CirqleWriteFrom, useStartChat } from "./CirqleNewChat";
 import { useCirqleInboxes } from "./useCirqleChats";
 
 const GHOST = /^@(whatsapp|telegram)_/;
@@ -86,6 +84,53 @@ export function customerChat(userId: string, client: MatrixClient, inboxes: Inbo
     return undefined;
 }
 
+function useGroupContactChat(
+    client: MatrixClient,
+    inboxes: Inbox[],
+    room: Room | undefined,
+    { userId, kind, name, avatarUrl }: MemberCardInfo & { userId: string; avatarUrl?: string },
+): {
+    fromChoices: Inbox[];
+    from: Inbox | undefined;
+    pick: (spaceId: string) => void;
+    busy: boolean;
+    showMessage: boolean;
+    messageDisabled: boolean;
+    message: () => void;
+} {
+    const [fromId, pick] = useState<string>();
+    const { busy, start } = useStartChat(client);
+    const chat = kind === "customer" ? customerChat(userId, client, inboxes, room) : undefined;
+    const fromChoices =
+        !chat &&
+        kind === "customer" &&
+        userId.startsWith("@whatsapp_") &&
+        userId.endsWith(`:${client.getDomain()}`) &&
+        room &&
+        networkOf(room) === "whatsapp" &&
+        chatKind(room) === "group"
+            ? inboxes.filter((inbox) => inbox.connected && newChatUserFor(userId, inbox))
+            : [];
+    const from = fromChoices.length === 1 ? fromChoices[0] : fromChoices.find((inbox) => inbox.spaceId === fromId);
+    const target = from && newChatUserFor(userId, from);
+    const message = (): void => {
+        if (chat) {
+            dis.dispatch<ViewRoomPayload>({ action: Action.ViewRoom, room_id: chat.roomId, metricsTrigger: undefined });
+        } else if (target) {
+            void start({ userId: target, name, avatarUrl });
+        }
+    };
+    return {
+        fromChoices,
+        from,
+        pick,
+        busy,
+        showMessage: !!chat || fromChoices.length > 0,
+        messageDisabled: busy || (!chat && !target),
+        message,
+    };
+}
+
 export function CirqleMemberCard({
     member,
     room,
@@ -97,48 +142,22 @@ export function CirqleMemberCard({
 }): JSX.Element {
     const client = useMatrixClientContext();
     const inboxes = useCirqleInboxes();
-    const [fromId, setFromId] = useState<string>();
-    const [starting, setStarting] = useState(false);
     const roomMember = member instanceof RoomMember ? member : (room?.getMember(member.userId) ?? null);
     const displayName = roomMember ? memberName(roomMember) : ((member as User).displayName ?? member.userId);
     const info = describeMember(member.userId, displayName, inboxes, client.getSafeUserId());
-    const chat = info.kind === "customer" ? customerChat(member.userId, client, inboxes, room) : undefined;
-    const fromChoices =
-        !chat &&
-        info.kind === "customer" &&
-        member.userId.startsWith("@whatsapp_") &&
-        member.userId.endsWith(`:${client.getDomain()}`) &&
-        room &&
-        networkOf(room) === "whatsapp" &&
-        chatKind(room) === "group"
-            ? inboxes.filter((inbox) => inbox.connected && newChatUserFor(member.userId, inbox))
-            : [];
-    const from = fromChoices.length === 1 ? fromChoices[0] : fromChoices.find((inbox) => inbox.spaceId === fromId);
-    const target = from && newChatUserFor(member.userId, from);
+    const { fromChoices, from, pick, busy, showMessage, messageDisabled, message } = useGroupContactChat(
+        client,
+        inboxes,
+        room,
+        {
+            ...info,
+            userId: member.userId,
+            avatarUrl: roomMember?.getMxcAvatarUrl() ?? undefined,
+        },
+    );
     // Opened from Group info: back to the member list, as WhatsApp does, not out of the panel
     const rightPanel = RightPanelStore.instance;
     const back = !!room && rightPanel.previousCard.phase !== null;
-
-    const message = async (): Promise<void> => {
-        if (chat) {
-            dis.dispatch<ViewRoomPayload>({ action: Action.ViewRoom, room_id: chat.roomId, metricsTrigger: undefined });
-        } else if (target && !starting) {
-            setStarting(true);
-            try {
-                await startDmOnFirstMessage(client, [
-                    new DirectoryMember({
-                        user_id: target,
-                        display_name: info.name,
-                        avatar_url: roomMember?.getMxcAvatarUrl() ?? undefined,
-                    }),
-                ]);
-            } catch (e) {
-                logger.error("CIRQLE new chat failed", e);
-            } finally {
-                setStarting(false);
-            }
-        }
-    };
 
     return (
         <aside className="cirqle_GroupInfo" aria-labelledby="cirqle_MemberCard_title">
@@ -176,16 +195,16 @@ export function CirqleMemberCard({
                         label="Write from"
                         inboxes={fromChoices}
                         from={from}
-                        disabled={starting}
-                        onPick={setFromId}
+                        disabled={busy}
+                        onPick={pick}
                     />
                 )}
-                {(chat || fromChoices.length > 0) && (
+                {showMessage && (
                     <button
                         type="button"
                         className="cirqle_GroupInfo_message"
-                        disabled={starting || (!chat && !target)}
-                        onClick={() => void message()}
+                        disabled={messageDisabled}
+                        onClick={message}
                     >
                         Message
                     </button>

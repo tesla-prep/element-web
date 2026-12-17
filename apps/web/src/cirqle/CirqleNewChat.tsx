@@ -231,20 +231,26 @@ function useNewChatPeople(
     return { book, bookShown, foundShown, chats };
 }
 
-/** Starts the chat with a picked person (Element's startDmOnFirstMessage) and goes back to the list */
-function useStartChat(client: MatrixClient): { busy: boolean; start: (person: Found) => Promise<void> } {
+type ChatRecipient = Pick<Found, "userId" | "name" | "avatarUrl">;
+
+/** Opens Element's local composer for the selected contact. */
+export function useStartChat(
+    client: MatrixClient,
+    onStarted?: () => void,
+): { busy: boolean; start: (person: ChatRecipient) => Promise<void> } {
     const [busy, setBusy] = useState(false);
-    const start = async (person: Found): Promise<void> => {
+    const start = async ({ userId, name, avatarUrl }: ChatRecipient): Promise<void> => {
+        if (busy) return;
         setBusy(true);
         try {
             await startDmOnFirstMessage(client, [
                 new DirectoryMember({
-                    user_id: person.userId,
-                    display_name: person.name,
-                    avatar_url: person.avatarUrl,
+                    user_id: userId,
+                    display_name: name,
+                    avatar_url: avatarUrl,
                 }),
             ]);
-            CirqleUiStore.closePanel();
+            onStarted?.();
         } catch (e) {
             logger.error("CIRQLE new chat failed", e);
         } finally {
@@ -263,7 +269,7 @@ export function CirqleNewChat(): JSX.Element {
     const from = inboxes.find((inbox) => inbox.spaceId === fromId) ?? (inboxes.length === 1 ? inboxes[0] : undefined);
     const { book, bookShown, foundShown, chats } = useNewChatPeople(client, from, query);
     const canEdit = useSharedContacts(client)?.canEdit === true;
-    const { busy, start } = useStartChat(client);
+    const { busy, start } = useStartChat(client, () => CirqleUiStore.closePanel());
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => inputRef.current?.focus(), []);
