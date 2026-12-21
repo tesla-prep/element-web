@@ -25,6 +25,7 @@ import { CirqleGroupHistoryNotice } from "./CirqleGroupHistoryNotice";
 const ROOM_ID = "!room:server";
 const RECIPIENT = "@whatsapp_lid-123456789:server";
 const JOINED_AT = 1_795_000_000_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SEND = "Send message history";
 
 function membership(
@@ -81,6 +82,7 @@ describe("WhatsApp group history", () => {
     }
 
     beforeEach(() => {
+        vi.spyOn(Date, "now").mockReturnValue(JOINED_AT + 1);
         client = stubClient();
         request.mockReset().mockResolvedValue({ sent: true });
         Object.assign(client, { http: { authedRequest: request } });
@@ -93,10 +95,20 @@ describe("WhatsApp group history", () => {
         await act(async () => Modal.forceCloseAllModals());
         window.mxModuleApi = originalModuleApi;
         SdkConfig.reset();
+        vi.restoreAllMocks();
     });
 
     it("uses the marker, not the Matrix event origin timestamp", () => {
         expect(groupHistoryJoin(room(), membership())).toEqual({ userId: RECIPIENT, joinedAt: JOINED_AT });
+    });
+
+    it("omits the history row once the marked join reaches 24 hours old", () => {
+        const group = room();
+        const event = membership();
+        vi.mocked(Date.now).mockReturnValue(JOINED_AT + DAY_MS - 1);
+        expect(groupHistoryJoin(group, event)).toBeDefined();
+        vi.mocked(Date.now).mockReturnValue(JOINED_AT + DAY_MS);
+        expect(groupHistoryJoin(group, event)).toBeUndefined();
     });
 
     it.each([null, "1795000000000", NaN, Infinity, -1, 0, 1.5])("rejects an invalid marker (%s)", (marker) => {
@@ -186,6 +198,15 @@ describe("WhatsApp group history", () => {
         await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: SEND })));
         expect(await screen.findByText("The server did not confirm that the history was sent.")).toBeVisible();
         expect(screen.getByRole("button", { name: SEND })).toBeEnabled();
+    });
+
+    it("does not send if the join expires while confirmation is open", async () => {
+        render(notice(room()));
+        const dialog = await openConfirm();
+        vi.mocked(Date.now).mockReturnValue(JOINED_AT + DAY_MS);
+        await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: SEND })));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(request).not.toHaveBeenCalled();
     });
 
     it("suppresses the action and rechecks confirmation when the recipient has left", async () => {

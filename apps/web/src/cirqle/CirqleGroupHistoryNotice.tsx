@@ -59,6 +59,7 @@ export function CirqleGroupHistoryNotice({ room, event, join }: Props): JSX.Elem
     const participant = participantName(room, event, join.userId);
     const send = _t("cirqle|group_history|send");
     const confirm = async (): Promise<void> => {
+        if (!canShareGroupHistory(room, join) || getStatus()) return;
         const { finished } = Modal.createDialog(QuestionDialog, {
             title: _t("cirqle|group_history|confirm_title"),
             description: _t("cirqle|group_history|confirm_description", {

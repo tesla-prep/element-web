@@ -13,6 +13,11 @@ import { isCirqleMessenger } from "./CirqleFeatures";
 import { isWhatsAppGroupGhost } from "./CirqleInboxes";
 
 const HISTORY_JOIN_TS = "com.cirqle.wa_history_join_ts";
+const HISTORY_JOIN_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function isHistoryJoinRecent(joinedAt: number): boolean {
+    return Date.now() - joinedAt < HISTORY_JOIN_WINDOW_MS;
+}
 
 /** The WhatsApp recipient and the specific join timestamp recorded by the bridge. */
 export interface GroupHistoryJoin {
@@ -20,7 +25,7 @@ export interface GroupHistoryJoin {
     joinedAt: number;
 }
 
-/** Identifies the observed invite-link join, independently of the recipient's current membership. */
+/** Identifies a recent invite-link join, independently of the recipient's current membership. */
 export function groupHistoryJoin(room: Room | undefined, event: MatrixEvent): GroupHistoryJoin | undefined {
     if (!room || event.getType() !== EventType.RoomMember || event.isRedacted()) return;
     const content = event.getContent();
@@ -30,6 +35,7 @@ export function groupHistoryJoin(room: Room | undefined, event: MatrixEvent): Gr
         typeof joinedAt !== "number" ||
         !Number.isSafeInteger(joinedAt) ||
         joinedAt <= 0 ||
+        !isHistoryJoinRecent(joinedAt) ||
         content.membership !== KnownMembership.Join ||
         event.getPrevContent().membership === KnownMembership.Join ||
         !userId ||
@@ -42,8 +48,9 @@ export function groupHistoryJoin(room: Room | undefined, event: MatrixEvent): Gr
     return { userId, joinedAt };
 }
 
-/** Unknown (not loaded) membership is left to the server to validate. */
-export function canShareGroupHistory(room: Room, { userId }: GroupHistoryJoin): boolean {
+/** Checks the bridge's 24-hour window and any membership state known to the client. */
+export function canShareGroupHistory(room: Room, { userId, joinedAt }: GroupHistoryJoin): boolean {
+    if (!isHistoryJoinRecent(joinedAt)) return false;
     const membership = room.getMember(userId)?.membership;
     return membership === undefined || membership === KnownMembership.Join;
 }
