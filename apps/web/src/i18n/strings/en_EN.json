@@ -447,6 +447,17 @@
         "spaceinvaders_description": "Sends the given message with a space themed effect",
         "spaceinvaders_message": "sends space invaders"
     },
+    "cirqle": {
+        "group_history": {
+            "confirm_description": "Send recent messages from “%(group)s” to %(participant)s on WhatsApp?",
+            "confirm_title": "Send message history?",
+            "error_title": "Couldn't send message history",
+            "joined": "%(participant)s joined via an invite link.",
+            "not_sent": "The server did not confirm that the history was sent.",
+            "send": "Send message history",
+            "sending": "Sending message history…"
+        }
+    },
     "common": {
         "access_token": "Access Token",
         "accessibility": "Accessibility",

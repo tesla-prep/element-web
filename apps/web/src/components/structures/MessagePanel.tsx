@@ -53,6 +53,8 @@ import { _t } from "../../languageHandler";
 import { getLateEventInfo } from "./grouper/LateEventGrouper";
 import { isEligibleForSpecialReceipt } from "../../viewmodels/room/timeline/event-tile/EventTileReceiptState";
 import { DateSeparatorWrapper } from "./DateSeparatorWrapper";
+import { groupHistoryJoin, type GroupHistoryJoin } from "../../cirqle/CirqleGroupHistory";
+import { CirqleGroupHistoryNotice } from "../../cirqle/CirqleGroupHistoryNotice";
 
 const CONTINUATION_MAX_INTERVAL = 5 * 60 * 1000; // 5 minutes
 const continuedTypes = [EventType.Sticker, EventType.RoomMessage];
@@ -481,6 +483,8 @@ export default class MessagePanel extends React.Component<IProps, IState> {
             return false; // ignored = no show (only happens if the ignore happens after an event was received)
         }
 
+        if (this.getGroupHistoryJoin(mxEv)) return true;
+
         if (this.showHiddenEvents && !forceHideEvents) {
             return true;
         }
@@ -493,6 +497,11 @@ export default class MessagePanel extends React.Component<IProps, IState> {
         if (this.props.highlightedEventId === mxEv.getId()) return true;
 
         return !shouldHideEvent(mxEv, this.context);
+    }
+
+    private getGroupHistoryJoin(event: MatrixEvent): GroupHistoryJoin | undefined {
+        if (this.context.timelineRenderingType !== TimelineRenderingType.Room) return;
+        return groupHistoryJoin(this.props.room, event);
     }
 
     public readMarkerForEvent(eventId: string, isLastEvent: boolean): ReactNode {
@@ -618,7 +627,8 @@ export default class MessagePanel extends React.Component<IProps, IState> {
         // a local echo, to manage the read-marker.
         let lastShownEvent: MatrixEvent | undefined;
         const events: WrappedEvent[] = this.props.events.map((event) => {
-            return { event, shouldShow: this.shouldShowEvent(event) };
+            const shouldShow = this.shouldShowEvent(event);
+            return { event, shouldShow, historyJoin: shouldShow ? this.getGroupHistoryJoin(event) : undefined };
         });
 
         const userId = MatrixClientPeg.safeGet().getSafeUserId();
@@ -676,7 +686,7 @@ export default class MessagePanel extends React.Component<IProps, IState> {
             const { nextEventAndShouldShow, nextTile } = this.getNextEventInfo(events, i);
 
             if (grouper) {
-                if (grouper.shouldGroup(wrappedEvent)) {
+                if (!wrappedEvent.historyJoin && grouper.shouldGroup(wrappedEvent)) {
                     grouper.add(wrappedEvent);
                     continue;
                 } else {
@@ -688,7 +698,7 @@ export default class MessagePanel extends React.Component<IProps, IState> {
                 }
             }
 
-            for (const Grouper of groupers) {
+            for (const Grouper of wrappedEvent.historyJoin ? [] : groupers) {
                 if (Grouper.canStartGroup(this, wrappedEvent) && !this.props.disableGrouping) {
                     grouper = new Grouper(
                         this,
@@ -774,6 +784,18 @@ export default class MessagePanel extends React.Component<IProps, IState> {
                     </li>,
                 );
             }
+        }
+
+        if (wrappedEvent.historyJoin && this.props.room) {
+            ret.push(
+                <CirqleGroupHistoryNotice
+                    key={mxEv.getId()}
+                    room={this.props.room}
+                    event={mxEv}
+                    join={wrappedEvent.historyJoin}
+                />,
+            );
+            return ret;
         }
 
         const cli = MatrixClientPeg.safeGet();
@@ -1097,6 +1119,7 @@ export interface WrappedEvent {
     event: MatrixEvent;
     shouldShow?: boolean;
     lastSuccessfulWeSent?: boolean;
+    historyJoin?: GroupHistoryJoin;
 }
 
 // all the grouper classes that we use, ordered by priority

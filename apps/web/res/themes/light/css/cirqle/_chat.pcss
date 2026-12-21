@@ -250,6 +250,49 @@ slots by their data-testid.
     display: none;
 }
 
+.cirqle_GroupHistoryNotice {
+    display: flex;
+    justify-content: center;
+    padding: var(--cpd-space-2x) var(--cpd-space-4x);
+}
+
+.cirqle_GroupHistoryNotice_content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    column-gap: var(--cpd-space-2x);
+    min-width: 0;
+    padding: var(--cpd-space-1x) var(--cpd-space-3x);
+    border-radius: var(--cpd-space-2x);
+    background: var(--cirqle-panel);
+    color: var(--cirqle-ink-2);
+    font: var(--cpd-font-body-sm-regular);
+    text-align: center;
+    overflow-wrap: anywhere;
+    box-shadow: 0 1px 1px rgba(20, 32, 25, 0.08);
+
+    & button {
+        appearance: none;
+        min-height: var(--cpd-space-6x);
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--cirqle-green-hover);
+        font: var(--cpd-font-body-sm-semibold);
+        cursor: pointer;
+    }
+
+    & button:hover:not(:disabled) {
+        text-decoration: underline;
+    }
+
+    & button:disabled {
+        color: var(--cirqle-ink-2);
+        cursor: default;
+    }
+}
+
 /* Day dividers: small centered chips */
 .mx_TimelineSeparator,
 .mx_DateSeparator {

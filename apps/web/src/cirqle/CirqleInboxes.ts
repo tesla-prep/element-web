@@ -83,6 +83,19 @@ export function networkOf(room: Room): Network | undefined {
     return id === "whatsapp" || id === "telegram" ? id : undefined;
 }
 
+/** A ghost belonging to the bridge of a WhatsApp group, including groups where only admins can post. */
+export function isWhatsAppGroupGhost(room: Room, userId: string): boolean {
+    const server = userId.match(/^@whatsapp_(?:lid-)?\d+:(\S+)$/)?.[1];
+    const bridge = bridgeContent(room);
+    return (
+        !!server &&
+        bridge?.protocol?.id === "whatsapp" &&
+        bridge.bridgebot?.split(":").slice(1).join(":") === server &&
+        /^\d+@g\.us$/.test(bridge.channel?.id ?? "") &&
+        !room.isSpaceRoom()
+    );
+}
+
 /** WhatsApp's Status updates reach Matrix as a chat with the bridge id `status@broadcast`; they are not one. */
 export function isStatusBroadcast(room: Room): boolean {
     return bridgeContent(room)?.channel?.id === "status@broadcast";
