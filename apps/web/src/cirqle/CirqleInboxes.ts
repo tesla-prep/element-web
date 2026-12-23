@@ -78,7 +78,7 @@ export function inboxNotice(inbox: Inbox, now = Date.now()): string | undefined 
         if (inbox.holdReason === "manual_relink_required") {
             notices.push("No recent phone check-in. Link this number manually.");
         } else if (inbox.holdReason === "relink_exhausted") {
-            notices.push("Automatic linking stopped after three attempts. Link manually.");
+            notices.push("Automatic linking reached the attempt limit. Link manually.");
         }
     }
     if (inbox.restrictedUntil && inbox.restrictedUntil > now) {

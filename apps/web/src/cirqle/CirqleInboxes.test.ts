@@ -172,7 +172,7 @@ describe("numbers and their chats", () => {
         const manual = { ...rejected, error: "wa-logged-out", holdReason: "manual_relink_required" };
         expect(inboxNotice(manual)).toContain("ended this linked session");
         expect(inboxNotice(manual)).toContain("manually");
-        expect(inboxNotice({ ...rejected, holdReason: "relink_exhausted" })).toContain("three attempts");
+        expect(inboxNotice({ ...rejected, holdReason: "relink_exhausted" })).toContain("attempt limit");
     });
 
     it("counts a number connected until the relay bot says otherwise", () => {

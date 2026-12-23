@@ -1,3 +1,9 @@
+## [1.13.1]
+
+### Fixed
+
+* The WhatsApp relinking notice now works with any configured attempt limit.
+
 ## [1.13.0]
 
 ### Added
