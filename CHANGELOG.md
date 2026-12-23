@@ -1,3 +1,9 @@
+## [1.13.0]
+
+### Added
+
+* CIRQLE inboxes show the reason for a lost WhatsApp session, paused linking and the local expiry time of new-chat restrictions.
+
 Changes in [1.12.30](https://github.com/element-hq/element-web/releases/tag/v1.12.30) (2026-09-29)
 ==================================================================================================
 ## 🦖 Deprecations

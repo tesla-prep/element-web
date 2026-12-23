@@ -18,6 +18,7 @@ import {
     contactNumber,
     contactPhone,
     getInboxes,
+    inboxNotice,
     isDisconnectedChat,
     isStatusBroadcast,
     INBOX_STATE_EVENT,
@@ -150,6 +151,28 @@ describe("numbers and their chats", () => {
         const inboxes = getInboxes(client);
         expect(numberLine(room("!community:server"), inboxes).text).toBe("Group · Main #1");
         expect(numberLine(room("!frisco-news:server"), inboxes).text).toBe("Group · Main #1");
+    });
+
+    it("shows a rejected login separately from a timed restriction and drops expired notices", () => {
+        const until = "2030-01-02T03:04:05Z";
+        rooms = [
+            mkInboxSpace(client, "!wa:server", "Main", "16463313251", [
+                {
+                    type: INBOX_STATE_EVENT,
+                    content: { connected: true, restricted_until: until, enforcement_type: "RESTRICT_ALL_COMPANIONS" },
+                },
+            ]),
+        ];
+        vi.mocked(client.getRooms).mockReturnValue(rooms);
+        const [inbox] = getInboxes(client);
+        expect(inboxNotice(inbox, Date.parse(until) - 1)).toContain("RESTRICT_ALL_COMPANIONS");
+        expect(inboxNotice(inbox, Date.parse(until))).toBeUndefined();
+        const rejected = { ...inbox, connected: false, error: "wa-login-rejected" };
+        expect(inboxNotice(rejected)).toContain("401");
+        const manual = { ...rejected, error: "wa-logged-out", holdReason: "manual_relink_required" };
+        expect(inboxNotice(manual)).toContain("ended this linked session");
+        expect(inboxNotice(manual)).toContain("manually");
+        expect(inboxNotice({ ...rejected, holdReason: "relink_exhausted" })).toContain("three attempts");
     });
 
     it("counts a number connected until the relay bot says otherwise", () => {
