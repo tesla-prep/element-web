@@ -80,6 +80,25 @@ function inSection(room: Room, section: CirqleSection): boolean {
     return (chatKind(room) === "channel") === (section === "channels");
 }
 
+/** The current time, moved on when the first of these numbers' new-chat restrictions ends. */
+export function useRestrictionClock(inboxes: Inbox[]): number {
+    const [now, setNow] = useState(Date.now);
+    const expiry = Math.min(
+        ...inboxes.map(({ restrictedUntil }) =>
+            restrictedUntil && restrictedUntil > now ? restrictedUntil : Infinity,
+        ),
+    );
+    useEffect(() => {
+        if (!Number.isFinite(expiry)) return;
+        const timer = window.setTimeout(
+            () => setNow(Date.now()),
+            Math.min(2147483647, Math.max(0, expiry - Date.now())),
+        );
+        return () => window.clearTimeout(timer);
+    }, [expiry, now]);
+    return now;
+}
+
 /** The numbers picked in the number picker; none is All numbers. */
 export function pickedInboxes(inboxes: Inbox[]): Inbox[] {
     const picked = CirqleUiStore.pickedNumbers;

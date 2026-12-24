@@ -26,6 +26,7 @@ const OTHER = "!other:server";
 const mocked = vi.hoisted(() => ({
     spaces: [] as string[],
     disconnected: [] as string[],
+    restricted: [] as string[],
     rooms: [] as Room[],
 }));
 
@@ -40,6 +41,7 @@ vi.mock("./useCirqleChats", () => ({
             accountName: spaceId === "!slava-test:server" ? "wa-efa4b19c" : "wa-bba81064",
             childIds: new Set(spaceId === "!slava-test:server" ? mocked.rooms.map((room) => room.roomId) : []),
             connected: !mocked.disconnected.includes(spaceId),
+            restrictedUntil: mocked.restricted.includes(spaceId) ? Date.parse("2030-01-02T03:04:05Z") : undefined,
             contactPhones: new Map(),
             ownUsers: new Set(),
         })),
@@ -104,6 +106,7 @@ function setUp(): void {
     activeSpace = MetaSpace.Home;
     mocked.spaces = [OTHER, SLAVA_TEST];
     mocked.disconnected = [];
+    mocked.restricted = [];
     mocked.rooms = [];
     book = BOOK;
     canEdit = false;
@@ -204,6 +207,13 @@ describe("CirqleNewChat", () => {
         render(panel());
         expect(offered()).toEqual(["slava test"]);
         expect(writtenFrom()).toBe("slava test");
+    });
+
+    it("says when WhatsApp restricts new chats on the number written from", () => {
+        mocked.spaces = [SLAVA_TEST];
+        mocked.restricted = [SLAVA_TEST];
+        render(panel());
+        expect(screen.getByRole("status").textContent).toMatch(/^WhatsApp restricts new chats until /);
     });
 
     it("writes from the only number there is", () => {

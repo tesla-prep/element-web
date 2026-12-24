@@ -32,6 +32,7 @@ const mocked = vi.hoisted(() => ({
     rooms: [] as unknown[],
     mainChats: new Set<string>(),
     disconnected: new Set<string>(),
+    restricted: new Set<string>(),
 }));
 
 vi.mock("./useCirqleChats", () => ({
@@ -45,6 +46,7 @@ vi.mock("./useCirqleChats", () => ({
             childIds: spaceId === "!main:server" ? mocked.mainChats : new Set(),
             ownUsers: new Set(),
             connected: !mocked.disconnected.has(spaceId),
+            restrictedUntil: mocked.restricted.has(spaceId) ? Date.parse("2030-01-02T03:04:05Z") : undefined,
             contactPhones: new Map(),
         })),
 }));
@@ -144,6 +146,7 @@ describe("CirqleNewGroup", () => {
         ];
         mocked.mainChats = new Set(["!anna:server", "!bob:server"]);
         mocked.disconnected = new Set();
+        mocked.restricted = new Set();
         vi.spyOn(SDKContextClass.instance.spaceStore, "activeSpace", "get").mockImplementation(() => activeSpace);
         client.searchUserDirectory = vi.fn().mockResolvedValue({
             limited: false,
@@ -210,6 +213,14 @@ describe("CirqleNewGroup", () => {
         expect(await screen.findByText("Test Person")).toBeTruthy();
         // Only the contacts of the number written from
         expect(screen.queryByText("+7 999 000 1122")).toBeNull();
+    });
+
+    it("says when WhatsApp restricts new chats on the number written from", () => {
+        mocked.restricted = new Set([MAIN]);
+        activeSpace = MAIN;
+        render(panel());
+        expect(writtenFrom()).toBe("Main #1");
+        expect(screen.getByRole("status").textContent).toMatch(/^WhatsApp restricts new chats until /);
     });
 
     it("does not offer a disconnected number", () => {

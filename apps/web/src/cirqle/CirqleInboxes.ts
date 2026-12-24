@@ -37,6 +37,10 @@ export interface Inbox {
     childIds: Set<string>;
     /** False once the relay bot says the number's bridge login is gone (no phone behind it) */
     connected: boolean;
+    error?: string;
+    restrictedUntil?: number;
+    enforcementType?: string;
+    holdReason?: string;
     /** Private chats' numbers WhatsApp only gives the bridge as LIDs, by the chat's bridge id ("2385…@lid") */
     contactPhones: Map<string, string>;
     /**
@@ -46,6 +50,50 @@ export interface Inbox {
      * also writes as `@whatsapp_lid-…`, which nothing else here reveals).
      */
     ownUsers: Set<string>;
+}
+
+function disconnectionNotice(inbox: Inbox): string {
+    if (inbox.error === "wa-login-rejected") {
+        return "WhatsApp rejected the connection (401). Check the phone.";
+    }
+    switch (inbox.error) {
+        case "wa-logged-out":
+            return "WhatsApp ended this linked session. Check linked devices on the phone.";
+        case "wa-main-device-gone":
+            return "Check the WhatsApp login on the primary phone.";
+        case "wa-temporary-ban":
+            return "WhatsApp temporarily blocked the account. Check the phone.";
+        case "wa-unknown-logout":
+            return "WhatsApp ended this session without giving a reason.";
+        default:
+            return "Disconnected. You can still read this inbox.";
+    }
+}
+
+/** WhatsApp's limit on new chats for this number while it lasts, as staff should see it before starting one. */
+export function restrictionNotice(inbox: Inbox, now = Date.now()): string | undefined {
+    if (!inbox.restrictedUntil || inbox.restrictedUntil <= now) return undefined;
+    const until = new Date(inbox.restrictedUntil).toLocaleString(undefined, {
+        dateStyle: "short",
+        timeStyle: "short",
+    });
+    const type = inbox.enforcementType ? ` (${inbox.enforcementType})` : "";
+    return `WhatsApp restricts new chats until ${until}${type}.`;
+}
+
+export function inboxNotice(inbox: Inbox, now = Date.now()): string | undefined {
+    const notices: string[] = [];
+    if (!inbox.connected) {
+        notices.push(disconnectionNotice(inbox));
+        if (inbox.holdReason === "manual_relink_required") {
+            notices.push("No recent phone check-in. Link this number manually.");
+        } else if (inbox.holdReason === "relink_exhausted") {
+            notices.push("Automatic linking reached the attempt limit. Link manually.");
+        }
+    }
+    const restriction = restrictionNotice(inbox, now);
+    if (restriction) notices.push(restriction);
+    return notices.join(" ") || undefined;
 }
 
 /** Space state the relay bot keeps: `{ "user_ids": [...] }`, the number's own bridge users. */
@@ -166,6 +214,8 @@ export function getInboxes(client: MatrixClient): Inbox[] {
         const ownUsers = new Set<string>(Array.isArray(listed) ? listed.filter((id) => typeof id === "string") : []);
         const server = bridge.bridgebot?.split(":").slice(1).join(":");
         if (receiver && server) ownUsers.add(`@${network}_${receiver}:${server}`);
+        const status = room.currentState.getStateEvents(INBOX_STATE_EVENT, "")?.getContent();
+        const until = typeof status?.restricted_until === "string" ? Date.parse(status.restricted_until) : NaN;
         inboxes.push({
             spaceId: room.roomId,
             network,
@@ -174,7 +224,11 @@ export function getInboxes(client: MatrixClient): Inbox[] {
             accountName: accountUserId?.match(ACCOUNT_USER)?.[1],
             accountUserId,
             childIds,
-            connected: room.currentState.getStateEvents(INBOX_STATE_EVENT, "")?.getContent()?.connected !== false,
+            connected: status?.connected !== false,
+            error: typeof status?.error === "string" ? status.error : undefined,
+            restrictedUntil: Number.isFinite(until) ? until : undefined,
+            enforcementType: typeof status?.enforcement_type === "string" ? status.enforcement_type : undefined,
+            holdReason: typeof status?.hold_reason === "string" ? status.hold_reason : undefined,
             contactPhones,
             ownUsers,
         });

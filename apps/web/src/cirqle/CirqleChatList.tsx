@@ -25,6 +25,7 @@ import { RoomListItemViewModel } from "../viewmodels/room-list/RoomListItemViewM
 import { formatTime } from "../DateUtils";
 import RoomAvatar from "../components/views/avatars/RoomAvatar";
 import { CirqleNumberPicker } from "./CirqleNumberPicker";
+import { CirqleInboxNotices } from "./CirqleInboxNotices";
 import { cirqleLastTimestamp } from "./CirqleActivity";
 import { chatPreview } from "./CirqlePreview";
 import {
@@ -57,7 +58,6 @@ import { warmCirqleChat, warmCirqleChats } from "./CirqleWarmup";
 import {
     type CirqleChip,
     isUnreadChat,
-    pickedInboxes,
     sectionChips,
     useCirqleHasChannels,
     useCirqleInboxes,
@@ -105,6 +105,7 @@ function ChatRow({
 
     return (
         <button
+            type="button"
             className={classNames("cirqle_ChatRow", {
                 cirqle_ChatRow_selected: selected,
                 cirqle_ChatRow_disconnected: isDisconnectedChat(room, inboxes),
@@ -171,7 +172,6 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
     const channels = useCirqleHasChannels();
     const [shown, setShown] = useState(PAGE);
     const { rooms, unread } = useCirqleRooms(inboxes, section, chip, query);
-    const disconnected = pickedInboxes(inboxes).filter((inbox) => !inbox.connected);
     // Channels are WhatsApp's: New channel needs a connected WhatsApp number
     const whatsApp = inboxes.some((inbox) => inbox.network === "whatsapp" && inbox.connected);
     const repeated = useMemo(() => repeatedNames(rooms), [rooms]);
@@ -198,6 +198,7 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
                 <CirqleNumberPicker inboxes={inboxes} section={section} />
                 {section === "chats" && (
                     <button
+                        type="button"
                         className="cirqle_iconButton cirqle_iconButton_green"
                         aria-label="New chat"
                         onClick={() => CirqleUiStore.openNewChat()}
@@ -223,7 +224,7 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
                     side="bottom"
                     align="end"
                     trigger={
-                        <button className="cirqle_iconButton" aria-label="Menu">
+                        <button type="button" className="cirqle_iconButton" aria-label="Menu">
                             <KebabIcon />
                         </button>
                     }
@@ -276,6 +277,7 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
             <div className="cirqle_ChatList_chips" role="tablist" aria-label="Filter">
                 {chips.map((c) => (
                     <button
+                        type="button"
                         key={c}
                         role="tab"
                         aria-selected={chip === c}
@@ -287,13 +289,7 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
                     </button>
                 ))}
             </div>
-            {disconnected.length > 0 && (
-                <p className="cirqle_ChatList_disconnected" role="status">
-                    {disconnected.length === 1
-                        ? `${disconnected[0].label} is disconnected: you can read its chats, but not write from it.`
-                        : `${disconnected.map((inbox) => inbox.label).join(", ")} are disconnected: you can read their chats, but not write from them.`}
-                </p>
-            )}
+            <CirqleInboxNotices inboxes={inboxes} />
             <div className="cirqle_ChatList_rows" onScroll={onScroll}>
                 {visible.map((room) => (
                     <ChatRow
@@ -305,7 +301,11 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
                     />
                 ))}
                 {rooms.length === 0 && query.trim() !== "" && (
-                    <button className="cirqle_ChatList_startNew" onClick={() => CirqleUiStore.openNewChat(query)}>
+                    <button
+                        type="button"
+                        className="cirqle_ChatList_startNew"
+                        onClick={() => CirqleUiStore.openNewChat(query)}
+                    >
                         Start a new chat with {query.trim()}
                     </button>
                 )}
@@ -317,6 +317,7 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
             </div>
             {section === "chats" && (
                 <button
+                    type="button"
                     className="cirqle_ChatList_fab"
                     aria-label="New chat or group"
                     onClick={() => CirqleUiStore.openNewChat()}

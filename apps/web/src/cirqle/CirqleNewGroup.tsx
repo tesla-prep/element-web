@@ -34,6 +34,7 @@ import {
     type Network,
     newChatUserFor,
     privateChatContact,
+    restrictionNotice,
     stripNetworkSuffix,
 } from "./CirqleInboxes";
 import { CirqleWriteFrom, splitLabel } from "./CirqleNewChat";
@@ -256,6 +257,11 @@ export function CirqleNewGroup(): JSX.Element {
             </div>
             {inboxes.length > 0 && (
                 <CirqleWriteFrom label="Write from" inboxes={inboxes} from={from} onPick={pickNumber} />
+            )}
+            {from && restrictionNotice(from) && (
+                <p className="cirqle_NewChat_note" role="status">
+                    {restrictionNotice(from)}
+                </p>
             )}
             {inboxes.length > 0 && !from && (
                 <p className="cirqle_NewChat_hint" role="status">

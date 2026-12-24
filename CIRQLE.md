@@ -126,7 +126,10 @@ The relay bot also keeps, in each number's space:
   our side of the timeline;
 - `com.cirqle.team_messenger.inbox` `{ "connected": false, "number", "state" }` once the
   network ended the number's session: the picker marks it Disconnected, All numbers and
-  Write from leave it out, its chats stay readable when it is picked;
+  Write from leave it out, its chats stay readable when it is picked.
+  The chat list uses optional `error` and `hold_reason` to explain a lost session.
+  A connected inbox can also have `restricted_until` and `enforcement_type`.
+  Its warning expires locally without requiring a new state event;
 - `com.cirqle.team_messenger.contact_phones` `{ "phones": { "<chat's bridge id>":
   "+7…" } }`: customers' numbers WhatsApp hides behind LIDs, shown beside a
   private chat's name when another chat in the list has the same name.

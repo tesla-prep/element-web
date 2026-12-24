@@ -1,3 +1,16 @@
+## [1.13.1]
+
+### Fixed
+
+* The WhatsApp relinking notice now works with any configured attempt limit.
+* A WhatsApp new-chat restriction is shown under All numbers and when the number is picked in New chat and New group.
+
+## [1.13.0]
+
+### Added
+
+* CIRQLE inboxes show the reason for a lost WhatsApp session, paused linking and the local expiry time of new-chat restrictions.
+
 Changes in [1.12.30](https://github.com/element-hq/element-web/releases/tag/v1.12.30) (2026-09-29)
 ==================================================================================================
 ## 🦖 Deprecations
