@@ -25,6 +25,7 @@ import {
     numberChats,
     numberLine,
     repeatedNames,
+    restrictionNotice,
 } from "./CirqleInboxes";
 import { matchesChatSearch } from "./useCirqleChats";
 
@@ -173,6 +174,9 @@ describe("numbers and their chats", () => {
         expect(inboxNotice(manual)).toContain("ended this linked session");
         expect(inboxNotice(manual)).toContain("manually");
         expect(inboxNotice({ ...rejected, holdReason: "relink_exhausted" })).toContain("attempt limit");
+        // All numbers shows restrictions only, not disconnections
+        expect(restrictionNotice(inbox, Date.parse(until) - 1)).toMatch(/^WhatsApp restricts new chats until /);
+        expect(restrictionNotice({ ...rejected, restrictedUntil: undefined })).toBeUndefined();
     });
 
     it("counts a number connected until the relay bot says otherwise", () => {

@@ -71,6 +71,17 @@ function disconnectionNotice(inbox: Inbox): string {
     }
 }
 
+/** WhatsApp's limit on new chats for this number while it lasts, as staff should see it before starting one. */
+export function restrictionNotice(inbox: Inbox, now = Date.now()): string | undefined {
+    if (!inbox.restrictedUntil || inbox.restrictedUntil <= now) return undefined;
+    const until = new Date(inbox.restrictedUntil).toLocaleString(undefined, {
+        dateStyle: "short",
+        timeStyle: "short",
+    });
+    const type = inbox.enforcementType ? ` (${inbox.enforcementType})` : "";
+    return `WhatsApp restricts new chats until ${until}${type}.`;
+}
+
 export function inboxNotice(inbox: Inbox, now = Date.now()): string | undefined {
     const notices: string[] = [];
     if (!inbox.connected) {
@@ -81,14 +92,8 @@ export function inboxNotice(inbox: Inbox, now = Date.now()): string | undefined 
             notices.push("Automatic linking reached the attempt limit. Link manually.");
         }
     }
-    if (inbox.restrictedUntil && inbox.restrictedUntil > now) {
-        const until = new Date(inbox.restrictedUntil).toLocaleString(undefined, {
-            dateStyle: "short",
-            timeStyle: "short",
-        });
-        const type = inbox.enforcementType ? ` (${inbox.enforcementType})` : "";
-        notices.push(`WhatsApp restricts new chats until ${until}${type}.`);
-    }
+    const restriction = restrictionNotice(inbox, now);
+    if (restriction) notices.push(restriction);
     return notices.join(" ") || undefined;
 }
 

@@ -17,7 +17,7 @@ import { type ViewRoomPayload } from "../dispatcher/payloads/ViewRoomPayload";
 import RoomAvatar from "../components/views/avatars/RoomAvatar";
 import BaseAvatar from "../components/views/avatars/BaseAvatar";
 import { GroupIcon, PencilIcon, SearchIcon } from "./CirqleIcons";
-import { contactNumber, type Inbox, stripNetworkSuffix } from "./CirqleInboxes";
+import { contactNumber, type Inbox, restrictionNotice, stripNetworkSuffix } from "./CirqleInboxes";
 import { type BookContact } from "./CirqlePhoneBook";
 import { NewContactRow } from "./CirqleContacts";
 import { CirqleUiStore } from "./CirqleUiStore";
@@ -38,8 +38,14 @@ export function contactSub(room: Room): string {
 
 /** "Type the number with its country code" for a WhatsApp number without it, "Choose the number" under All numbers */
 export function NewChatNotes({ inboxes, from, query }: { inboxes: Inbox[]; from?: Inbox; query: string }): JSX.Element {
+    const restriction = from && restrictionNotice(from);
     return (
         <>
+            {restriction && (
+                <p className="cirqle_NewChat_note" role="status">
+                    {restriction}
+                </p>
+            )}
             {from?.network === "whatsapp" && /^\d{7,15}$/.test(query.replace(/[\s().-]/g, "")) && (
                 <p className="cirqle_NewChat_note" role="status">
                     Type the number with its country code, like +1 214 555 0100

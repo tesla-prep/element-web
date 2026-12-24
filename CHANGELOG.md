@@ -3,6 +3,7 @@
 ### Fixed
 
 * The WhatsApp relinking notice now works with any configured attempt limit.
+* A WhatsApp new-chat restriction is shown under All numbers and when the number is picked in New chat and New group.
 
 ## [1.13.0]
 

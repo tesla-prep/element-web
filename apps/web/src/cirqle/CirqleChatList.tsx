@@ -51,6 +51,7 @@ import {
     isDisconnectedChat,
     numberLine,
     repeatedNames,
+    restrictionNotice,
     stripNetworkSuffix,
 } from "./CirqleInboxes";
 import { CirqleUiStore, type CirqleSection } from "./CirqleUiStore";
@@ -63,6 +64,7 @@ import {
     useCirqleHasChannels,
     useCirqleInboxes,
     useCirqleRooms,
+    useRestrictionClock,
 } from "./useCirqleChats";
 
 const PAGE = 60;
@@ -174,20 +176,9 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
     const [shown, setShown] = useState(PAGE);
     const { rooms, unread } = useCirqleRooms(inboxes, section, chip, query);
     const selected = pickedInboxes(inboxes);
-    const [now, setNow] = useState(Date.now);
-    const expiry = Math.min(
-        ...selected.map(({ restrictedUntil }) =>
-            restrictedUntil && restrictedUntil > now ? restrictedUntil : Infinity,
-        ),
-    );
-    useEffect(() => {
-        if (!Number.isFinite(expiry)) return;
-        const timer = window.setTimeout(
-            () => setNow(Date.now()),
-            Math.min(2147483647, Math.max(0, expiry - Date.now())),
-        );
-        return () => window.clearTimeout(timer);
-    }, [expiry, now]);
+    // All numbers shows only restrictions: a disconnected number is told apart when picked
+    const noticed = selected.length > 0 ? selected : inboxes;
+    const now = useRestrictionClock(noticed);
     // Channels are WhatsApp's: New channel needs a connected WhatsApp number
     const whatsApp = inboxes.some((inbox) => inbox.network === "whatsapp" && inbox.connected);
     const repeated = useMemo(() => repeatedNames(rooms), [rooms]);
@@ -305,8 +296,8 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
                     </button>
                 ))}
             </div>
-            {selected.map((inbox) => {
-                const notice = inboxNotice(inbox, now);
+            {noticed.map((inbox) => {
+                const notice = selected.length > 0 ? inboxNotice(inbox, now) : restrictionNotice(inbox, now);
                 return (
                     notice && (
                         <p key={inbox.spaceId} className="cirqle_ChatList_disconnected" role="status">
