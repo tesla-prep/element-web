@@ -41,7 +41,6 @@ export interface Inbox {
     restrictedUntil?: number;
     enforcementType?: string;
     holdReason?: string;
-    onConnect?: boolean;
     /** Private chats' numbers WhatsApp only gives the bridge as LIDs, by the chat's bridge id ("2385…@lid") */
     contactPhones: Map<string, string>;
     /**
@@ -54,10 +53,10 @@ export interface Inbox {
 }
 
 function disconnectionNotice(inbox: Inbox): string {
-    if (inbox.error === "wa-login-rejected" || (inbox.error === "wa-logged-out" && inbox.onConnect === true)) {
+    if (inbox.error === "wa-login-rejected") {
         return "WhatsApp rejected the connection (401). Check the phone.";
     }
-    switch (inbox.error ?? inbox.holdReason) {
+    switch (inbox.error) {
         case "wa-logged-out":
             return "WhatsApp ended this linked session. Check linked devices on the phone.";
         case "wa-main-device-gone":
@@ -230,7 +229,6 @@ export function getInboxes(client: MatrixClient): Inbox[] {
             restrictedUntil: Number.isFinite(until) ? until : undefined,
             enforcementType: typeof status?.enforcement_type === "string" ? status.enforcement_type : undefined,
             holdReason: typeof status?.hold_reason === "string" ? status.hold_reason : undefined,
-            onConnect: typeof status?.on_connect === "boolean" ? status.on_connect : undefined,
             contactPhones,
             ownUsers,
         });
