@@ -25,6 +25,7 @@ import { RoomListItemViewModel } from "../viewmodels/room-list/RoomListItemViewM
 import { formatTime } from "../DateUtils";
 import RoomAvatar from "../components/views/avatars/RoomAvatar";
 import { CirqleNumberPicker } from "./CirqleNumberPicker";
+import { CirqleInboxNotices } from "./CirqleInboxNotices";
 import { cirqleLastTimestamp } from "./CirqleActivity";
 import { chatPreview } from "./CirqlePreview";
 import {
@@ -47,11 +48,9 @@ import { type OpenToTabPayload } from "../dispatcher/payloads/OpenToTabPayload";
 import {
     contactPhone,
     type Inbox,
-    inboxNotice,
     isDisconnectedChat,
     numberLine,
     repeatedNames,
-    restrictionNotice,
     stripNetworkSuffix,
 } from "./CirqleInboxes";
 import { CirqleUiStore, type CirqleSection } from "./CirqleUiStore";
@@ -59,12 +58,10 @@ import { warmCirqleChat, warmCirqleChats } from "./CirqleWarmup";
 import {
     type CirqleChip,
     isUnreadChat,
-    pickedInboxes,
     sectionChips,
     useCirqleHasChannels,
     useCirqleInboxes,
     useCirqleRooms,
-    useRestrictionClock,
 } from "./useCirqleChats";
 
 const PAGE = 60;
@@ -175,10 +172,6 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
     const channels = useCirqleHasChannels();
     const [shown, setShown] = useState(PAGE);
     const { rooms, unread } = useCirqleRooms(inboxes, section, chip, query);
-    const selected = pickedInboxes(inboxes);
-    // All numbers shows only restrictions: a disconnected number is told apart when picked
-    const noticed = selected.length > 0 ? selected : inboxes;
-    const now = useRestrictionClock(noticed);
     // Channels are WhatsApp's: New channel needs a connected WhatsApp number
     const whatsApp = inboxes.some((inbox) => inbox.network === "whatsapp" && inbox.connected);
     const repeated = useMemo(() => repeatedNames(rooms), [rooms]);
@@ -296,16 +289,7 @@ export function CirqleChatList({ section }: { section: CirqleSection }): JSX.Ele
                     </button>
                 ))}
             </div>
-            {noticed.map((inbox) => {
-                const notice = selected.length > 0 ? inboxNotice(inbox, now) : restrictionNotice(inbox, now);
-                return (
-                    notice && (
-                        <p key={inbox.spaceId} className="cirqle_ChatList_disconnected" role="status">
-                            {inbox.label} — {notice}
-                        </p>
-                    )
-                );
-            })}
+            <CirqleInboxNotices inboxes={inboxes} />
             <div className="cirqle_ChatList_rows" onScroll={onScroll}>
                 {visible.map((room) => (
                     <ChatRow
